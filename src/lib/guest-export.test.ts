@@ -1,81 +1,129 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, unzipSync } from "fflate";
 import { GUEST_COOKIE_MAX_AGE_SECONDS } from "./auth/sandbox-guest.ts";
-import { assertGuestArchive, decideGuestExport, guestStorageCopy } from "./guest-export.ts";
+import { GUEST_ARCHIVE_KIND, GUEST_EXPORT_INCLUDES, buildGuestArchive, guestStorageCopy } from "./guest-export.ts";
 
 const selfId = `guest_${"ab".repeat(16)}`;
 const otherId = `guest_${"cd".repeat(16)}`;
 
-function zip(files: Record<string, string>) {
-  const packed: Record<string, Uint8Array> = {};
-  for (const [name, text] of Object.entries(files)) packed[name] = strToU8(text);
-  return zipSync(packed);
+const reading = {
+  id: "reading-kept",
+  cardName: "Kept Stone",
+  suit: "cups",
+  rank: "ace",
+  orientation: "upright",
+  notes: "synthetic-reading-keep-7f3a",
+  question: "synthetic question",
+  pulledAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  deckName: "Synthetic",
+  manual: true,
+  image: "data:image/png;base64,SECRET",
+  token: "solace-sandbox-guest-token",
+};
+
+function archiveOf(input: Parameters<typeof buildGuestArchive>[0]) {
+  const bytes = buildGuestArchive(input);
+  const files = unzipSync(bytes);
+  return {
+    bytes,
+    names: Object.keys(files).sort(),
+    manifest: JSON.parse(strFromU8(files["manifest.json"])) as {
+      kind: string;
+      ownerId: string;
+      includes: string[];
+      omits: string[];
+      decks: { id: number; name: string; locked: boolean; active: boolean }[];
+    },
+    library: JSON.parse(strFromU8(files["library.json"])) as {
+      readings: Record<string, unknown>[];
+      dreams: unknown[];
+      rituals: unknown[];
+      conversations: unknown[];
+      labels: unknown[];
+    },
+  };
 }
 
-test("guest storage copy does not promise a lifetime the browser can break", () => {
+test("guest storage copy matches the allowlist and does not promise a lifetime", () => {
   const copy = guestStorageCopy();
   assert.equal(copy.cookieMaxAgeSeconds, GUEST_COOKIE_MAX_AGE_SECONDS);
   assert.equal(copy.cookieMaxAgeSeconds, 60 * 60 * 24 * 400);
   assert.match(copy.summary, /this browser/i);
   assert.match(copy.summary, /not an account/i);
   assert.match(copy.summary, /clear site data/i);
-  assert.doesNotMatch(`${copy.summary}\n${copy.scope}`, /400 days|forever|permanent|guaranteed|never expires|never be deleted/i);
-  assert.match(copy.scope, /credential/);
-  assert.match(copy.scope, /cookies/);
-  assert.match(copy.scope, /physical shuffle/);
-  assert.match(copy.scope, /another browser/);
-  assert.match(copy.scope, /nothing already stored is changed/i);
+  assert.match(copy.scope, /readings, dreams, rituals, conversation text, labels, and deck names/);
+  assert.doesNotMatch(`${copy.summary}\n${copy.scope}`, /400 days|forever|permanent|guaranteed|never expires|never be deleted|unlocked deck cards|table settings/i);
 });
 
-test("a synthetic guest export keeps that guest's reading and no secret fields", () => {
-  const library = {
-    readings: [{ id: "reading-kept", cardName: "Kept Stone", notes: "synthetic-reading-keep-7f3a" }],
-  };
-  const decks = [{ id: 3, name: "Synthetic", locked: false, ownerId: selfId }];
-  const decision = decideGuestExport({ userId: selfId, library, decks });
-  assert.equal(decision.ok, true);
-  assert.equal(decision.library, library);
-  const packed = JSON.stringify(decision);
-  assert.match(packed, /synthetic-reading-keep-7f3a/);
-  assert.doesNotMatch(packed, /solace-sandbox-guest-token|solace_sandbox_guest|DATABASE_URL|PRIVATE KEY|solace-physical-v1:/);
-  const bytes = zip({
-    "manifest.json": JSON.stringify({ kind: "solace-archive", version: 1, decks: [{ id: 3, name: "Synthetic" }] }),
-    "library.json": JSON.stringify(library),
-  });
-  assert.doesNotThrow(() => assertGuestArchive(bytes, selfId));
-});
-
-test("another guest, a secret, or a broken file is not exported and stored data stays put", () => {
-  const library = { readings: [{ notes: "synthetic-reading-keep-7f3a" }] };
-  const before = JSON.stringify(library);
-  const foreignDecks = [{ id: 9, name: "Not mine", locked: false, ownerId: otherId }];
-  const foreign = decideGuestExport({ userId: selfId, library, decks: foreignDecks });
-  assert.equal(foreign.ok, false);
-  assert.equal(foreign.reason, "This export is not available.");
-  assert.equal(foreign.library, library);
-  assert.equal(foreign.decks, foreignDecks);
-  assert.equal(JSON.stringify(library), before);
-
-  const leaked = { readings: library.readings, leak: "solace-sandbox-guest-token" };
-  const secret = decideGuestExport({ userId: selfId, library: leaked, decks: [] });
-  assert.equal(secret.ok, false);
-  assert.equal(secret.library, leaked);
-
-  const otherBrowser = decideGuestExport({
+test("a guest archive copies only allowlisted fields from that guest", () => {
+  const readings = [reading];
+  const decks = [{ id: 3, name: "Synthetic", locked: false, active: true, ownerId: selfId, imageUrl: "/secret" }];
+  const before = JSON.stringify({ readings, decks });
+  const archive = archiveOf({
     userId: selfId,
-    library,
-    decks: [],
-    text: JSON.stringify({ note: otherId }),
+    readings,
+    dreams: [],
+    rituals: [],
+    conversations: [{ id: "c1", savedAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", turns: [{ role: "user", content: "hello" }], secret: "no" }],
+    labels: [{ id: "l1", name: "Stone", color: "#111", extra: true }],
+    decks,
   });
-  assert.equal(otherBrowser.ok, false);
-  assert.equal(otherBrowser.library, library);
+  assert.deepEqual(archive.names, ["library.json", "manifest.json"]);
+  assert.equal(archive.manifest.kind, GUEST_ARCHIVE_KIND);
+  assert.equal(archive.manifest.ownerId, selfId);
+  assert.deepEqual(archive.manifest.includes, [...GUEST_EXPORT_INCLUDES]);
+  assert.deepEqual(archive.manifest.decks, [{ id: 3, name: "Synthetic", locked: false, active: true }]);
+  assert.deepEqual(Object.keys(archive.library).sort(), ["conversations", "dreams", "labels", "readings", "rituals"]);
+  assert.equal(archive.library.readings[0]?.notes, "synthetic-reading-keep-7f3a");
+  assert.equal(archive.library.readings[0]?.cardName, "Kept Stone");
+  assert.equal("image" in archive.library.readings[0], false);
+  assert.equal("token" in archive.library.readings[0], false);
+  const packed = Buffer.from(archive.bytes).toString("utf8");
+  assert.doesNotMatch(packed, /solace-sandbox-guest-token|DATABASE_URL|solace-physical-v1:|data:image/);
+  assert.equal(JSON.stringify({ readings, decks }), before);
+});
 
-  assert.throws(() => assertGuestArchive(new Uint8Array([1, 2, 3, 4]), selfId), /not available/);
-  assert.equal(JSON.stringify(library), before);
-  assert.throws(
-    () => assertGuestArchive(zip({ "library.json": JSON.stringify({ readings: [], token: "solace_sandbox_guest" }) }), selfId),
-    /not available/,
-  );
-  assert.equal(JSON.stringify(library), before);
+test("another guest, a secret in an included field, or a non-guest does not export and leaves inputs in place", () => {
+  const readings = [{ ...reading }];
+  const foreignDecks = [{ id: 9, name: "Not mine", locked: false, active: false, ownerId: otherId }];
+  const before = JSON.stringify({ readings, foreignDecks });
+  assert.throws(() => buildGuestArchive({
+    userId: selfId,
+    readings,
+    dreams: [],
+    rituals: [],
+    conversations: [],
+    labels: [],
+    decks: foreignDecks,
+  }), /not available/);
+  assert.throws(() => buildGuestArchive({
+    userId: selfId,
+    readings: [{ ...reading, notes: `see ${otherId}` }],
+    dreams: [],
+    rituals: [],
+    conversations: [],
+    labels: [],
+    decks: [],
+  }), /not available/);
+  assert.throws(() => buildGuestArchive({
+    userId: selfId,
+    readings: [{ ...reading, notes: "solace_sandbox_guest" }],
+    dreams: [],
+    rituals: [],
+    conversations: [],
+    labels: [],
+    decks: [],
+  }), /not available/);
+  assert.throws(() => buildGuestArchive({
+    userId: "account-1",
+    readings,
+    dreams: [],
+    rituals: [],
+    conversations: [],
+    labels: [],
+    decks: [],
+  }), /not available/);
+  assert.equal(JSON.stringify({ readings, foreignDecks }), before);
 });

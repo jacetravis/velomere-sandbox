@@ -62,7 +62,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { buildArchive, restoreArchive } from "@/lib/archive";
-import { assertGuestArchive, GUEST_EXPORT_SCOPE, GUEST_STORAGE_SUMMARY } from "@/lib/guest-export";
+import { buildGuestArchive, GUEST_EXPORT_SCOPE, GUEST_STORAGE_SUMMARY } from "@/lib/guest-export";
+import { listDecks } from "@/lib/cards/server";
 import { JournalBackup } from "@/components/journal-backup";
 import { PresenceBench } from "@/components/solace-presence";
 import { AiSettings } from "@/components/setup-flow";
@@ -246,17 +247,42 @@ function LibraryBackup() {
     if (archiving) return;
     setArchiving(true);
     try {
-      const zipped = await buildArchive();
-      if (user?.isSandboxGuest) assertGuestArchive(zipped, user.id);
+      const guestId = user?.isSandboxGuest ? user.id : null;
+      let listed: Awaited<ReturnType<typeof listDecks>> = [];
+      if (guestId) {
+        try {
+          listed = await listDecks();
+        } catch {
+          throw new Error("This export is not available.");
+        }
+      }
+      const state = useJournal.getState();
+      const zipped = guestId
+        ? buildGuestArchive({
+            userId: guestId,
+            readings: state.readings ?? [],
+            dreams: state.dreams ?? [],
+            rituals: state.rituals ?? [],
+            conversations: state.conversations ?? [],
+            labels: state.labels ?? [],
+            decks: listed.map((deck) => ({
+              id: deck.id,
+              name: deck.name,
+              locked: deck.locked,
+              active: deck.active,
+              ownerId: guestId,
+            })),
+          })
+        : await buildArchive();
       const blob = new Blob([new Uint8Array(zipped)], { type: "application/zip" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "threshold-of-solace.zip";
+      link.download = guestId ? "threshold-guest-library.zip" : "threshold-of-solace.zip";
       link.click();
       URL.revokeObjectURL(url);
       setBackedUp(true);
-      toast("Backup exported");
+      toast(guestId ? "Library file downloaded" : "Backup exported");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not export a backup.");
     } finally {
