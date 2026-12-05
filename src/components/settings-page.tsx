@@ -63,6 +63,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { buildArchive, restoreArchive } from "@/lib/archive";
 import { buildGuestArchive, GUEST_EXPORT_SCOPE, GUEST_STORAGE_SUMMARY } from "@/lib/guest-export";
+import { decideTableRestore, previewTableRestore, type TableRestorePreview } from "@/lib/table-restore-preview";
 import { listDecks } from "@/lib/cards/server";
 import { JournalBackup } from "@/components/journal-backup";
 import { PresenceBench } from "@/components/solace-presence";
@@ -240,8 +241,19 @@ function LibraryBackup() {
   const [open, setOpen] = useState(false);
   const [choose, setChoose] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [backedUp, setBackedUp] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Extract<TableRestorePreview, { ok: true }> | null>(null);
+  const [previewBytes, setPreviewBytes] = useState<Uint8Array | null>(null);
+  const inspectGen = useRef(0);
   const [accessOffer, setAccessOffer] = useState<Array<"card" | "dream" | "ritual" | "solace">>([]);
+
+  const clearPreview = () => {
+    setPreview(null);
+    setPreviewBytes(null);
+  };
 
   const download = async () => {
     if (archiving) return;
@@ -290,46 +302,118 @@ function LibraryBackup() {
     }
   };
 
-  const upload = async (file: File) => {
-    if (archiving) return;
+  const inspect = async (file: File) => {
+    if (archiving || checking || confirming) return;
+    const generation = inspectGen.current + 1;
+    inspectGen.current = generation;
+    setNotice(null);
+    clearPreview();
     if (!file.name.toLowerCase().endsWith(".zip")) {
-      toast("Choose a .zip file.");
+      setNotice("Choose a .zip file. Nothing was changed.");
       return;
     }
     if (file.size > 80_000_000) {
-      toast("That backup is too large.");
+      setNotice("That backup is too large. Nothing was changed.");
       return;
     }
-    const consent = await requestUploadConsent();
-    if (!consent) return;
-    setArchiving(true);
+    setChecking(true);
     try {
-      const restored = await restoreArchive(new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const guest = Boolean(user?.isSandboxGuest);
+      let decks: Array<{ id: number; name: string; locked: boolean; catalogSlug?: string | null }> = [];
+      if (!guest) {
+        try {
+          const listed = await listDecks();
+          decks = listed.map((deck) => ({
+            id: deck.id,
+            name: deck.name,
+            locked: deck.locked,
+            catalogSlug: deck.catalogSlug,
+          }));
+        } catch {
+          if (generation !== inspectGen.current) return;
+          setNotice("The table could not be checked before import. Nothing was changed.");
+          return;
+        }
+      }
       const state = useJournal.getState();
-      const deckIds = new Set<string>();
-      for (const id of state.deckOrder ?? []) deckIds.add(String(id));
-      for (const id of Object.keys(state.deckLooks ?? {})) deckIds.add(id);
-      if (state.activeDeckId != null) deckIds.add(String(state.activeDeckId));
-      const deckConsents = { ...(state.deckConsents ?? {}) };
-      for (const id of deckIds) deckConsents[id] = consent;
-      useJournal.setState({
-        readings: state.readings.map((reading) => ({ ...reading, consent })),
-        dreams: (state.dreams ?? []).map((dream) => ({ ...dream, consent })),
-        rituals: (state.rituals ?? []).map((ritual) => ({ ...ritual, consent })),
-        deckConsents,
+      const looked = await previewTableRestore(bytes, {
+        decks,
+        readings: state.readings?.length ?? 0,
+        dreams: (state.dreams ?? []).length,
+        rituals: (state.rituals ?? []).length,
+        conversations: (state.conversations ?? []).length,
+        labels: (state.labels ?? []).length,
       });
-      const savedHand = window.localStorage.getItem("lumen-hand");
-      if (savedHand === "left" || savedHand === "right") setReadingHand(savedHand);
-      await queryClient.invalidateQueries();
-      toast("Backup restored");
-      if (restored.accessOffer.length) setAccessOffer(restored.accessOffer);
-      setOpen(false);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not import that backup.");
+      if (generation !== inspectGen.current) return;
+      const blocked = decideTableRestore({ guest, preview: looked, choice: "confirm" });
+      if (!looked.ok || !blocked.write) {
+        setNotice(blocked.write ? looked.message : blocked.message);
+        return;
+      }
+      setPreview(looked);
+      setPreviewBytes(bytes);
+    } catch {
+      if (generation !== inspectGen.current) return;
+      setNotice("That file could not be checked. Nothing was changed.");
     } finally {
-      setArchiving(false);
+      if (generation === inspectGen.current) setChecking(false);
     }
   };
+
+  const confirmRestore = async () => {
+    if (!preview || !previewBytes || archiving || checking || confirming) return;
+    const decision = decideTableRestore({
+      guest: Boolean(user?.isSandboxGuest),
+      preview,
+      choice: "confirm",
+    });
+    if (!decision.write) {
+      setNotice(decision.message);
+      clearPreview();
+      return;
+    }
+    const bytes = previewBytes;
+    const generation = inspectGen.current;
+    setConfirming(true);
+    try {
+      const consent = await requestUploadConsent();
+      if (!consent || generation !== inspectGen.current) return;
+      setArchiving(true);
+      try {
+        const restored = await restoreArchive(bytes);
+        const state = useJournal.getState();
+        const deckIds = new Set<string>();
+        for (const id of state.deckOrder ?? []) deckIds.add(String(id));
+        for (const id of Object.keys(state.deckLooks ?? {})) deckIds.add(id);
+        if (state.activeDeckId != null) deckIds.add(String(state.activeDeckId));
+        const deckConsents = { ...(state.deckConsents ?? {}) };
+        for (const id of deckIds) deckConsents[id] = consent;
+        useJournal.setState({
+          readings: state.readings.map((reading) => ({ ...reading, consent })),
+          dreams: (state.dreams ?? []).map((dream) => ({ ...dream, consent })),
+          rituals: (state.rituals ?? []).map((ritual) => ({ ...ritual, consent })),
+          deckConsents,
+        });
+        const savedHand = window.localStorage.getItem("lumen-hand");
+        if (savedHand === "left" || savedHand === "right") setReadingHand(savedHand);
+        await queryClient.invalidateQueries();
+        toast("Backup restored");
+        if (restored.accessOffer.length) setAccessOffer(restored.accessOffer);
+        clearPreview();
+        setNotice(null);
+        setOpen(false);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "Could not import that backup.");
+      } finally {
+        setArchiving(false);
+      }
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const guest = Boolean(user?.isSandboxGuest);
 
   return (
     <div className="rounded-2xl bg-surface p-3">
@@ -377,7 +461,13 @@ function LibraryBackup() {
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!next && archiving) return;
+          if (!next && (archiving || confirming)) return;
+          if (!next) {
+            inspectGen.current += 1;
+            setChecking(false);
+            setNotice(null);
+            clearPreview();
+          }
           setOpen(next);
         }}
       >
@@ -385,11 +475,13 @@ function LibraryBackup() {
           <DialogHeader>
             <DialogTitle>Replace everything?</DialogTitle>
             <DialogDescription>
-              Import overwrites your journals, settings, and decks with the file. Locked standard decks stay. Custom decks are replaced.
+              {guest
+                ? "Full restore is not available for this browser. Choosing a file does not change this table. A guest library download stays a download."
+                : "Import replaces journals, table settings, and custom decks. Locked standard decks stay. Nothing is written until the preview is confirmed."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
-            <Button type="button" variant="secondary" disabled={archiving} onClick={() => void download()}>
+            <Button type="button" variant="secondary" disabled={archiving || checking || confirming} onClick={() => void download()}>
               {archiving ? "Preparing backup…" : "Export a backup first"}
             </Button>
             {backedUp ? (
@@ -398,9 +490,9 @@ function LibraryBackup() {
                 <FilePicker
                   id="archive-file"
                   accept=".zip,application/zip"
-                  disabled={archiving}
-                  label="Choose backup"
-                  onFile={(file) => void upload(file)}
+                  disabled={archiving || checking || confirming}
+                  label={checking ? "Checking backup" : "Choose backup"}
+                  onFile={(file) => void inspect(file)}
                 />
               </label>
             ) : (
@@ -408,9 +500,71 @@ function LibraryBackup() {
                 I have backed up
               </Button>
             )}
+            {notice ? (
+              <p role="status" className="text-sm text-fg">
+                {notice}
+              </p>
+            ) : null}
+            {preview ? (
+              <section aria-label="Backup preview" className="grid gap-2 text-sm text-fg">
+                <p>{preview.message}</p>
+                <h3 className="font-display text-base">Included</h3>
+                <ul className="grid gap-1">
+                  {preview.categories.map((item) => (
+                    <li key={item.key}>
+                      {item.label}: {item.count}
+                    </li>
+                  ))}
+                </ul>
+                <h3 className="font-display text-base">Conflicts</h3>
+                <ul className="grid gap-1">
+                  {preview.conflicts.map((item, index) => (
+                    <li key={`${index}-${item}`}>{item}</li>
+                  ))}
+                </ul>
+                {preview.unsupported.length ? (
+                  <>
+                    <h3 className="font-display text-base">Not restored</h3>
+                    <ul className="grid gap-1">
+                      {preview.unsupported.map((item, index) => (
+                        <li key={`${index}-${item}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" disabled={archiving || checking || confirming} onClick={() => void confirmRestore()}>
+                    Replace with this file
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={archiving || confirming}
+                    onClick={() => {
+                      const decision = decideTableRestore({ guest, preview, choice: "cancel" });
+                      clearPreview();
+                      setNotice(decision.write ? "Import cancelled. Nothing was changed." : decision.message);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </section>
+            ) : null}
           </div>
           <DialogFooter>
-            <Button type="button" variant="ghost" disabled={archiving} onClick={() => setOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={archiving || confirming}
+              onClick={() => {
+                inspectGen.current += 1;
+                setChecking(false);
+                setNotice(null);
+                clearPreview();
+                setOpen(false);
+              }}
+            >
               Cancel
             </Button>
           </DialogFooter>
