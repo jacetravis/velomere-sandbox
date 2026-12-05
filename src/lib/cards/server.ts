@@ -13,6 +13,7 @@ import type { CatalogDeck } from "./library-plan";
 import { normalizeSuit, defaultSort, type Card, type CardInput } from "./types";
 import { cleanLearnUrl } from "@/lib/links";
 import { isDeveloperEmail } from "@/lib/auth/developer";
+import { guestMayClaimOrphanDecks } from "@/lib/auth/sandbox-guest";
 
 type CardRow = {
   id: number;
@@ -254,7 +255,7 @@ async function ensureUserDecksNow(userId: string): Promise<void> {
     `select id from decks where user_id = $1 limit 1`,
     [userId],
   );
-  if (!mine[0]) {
+  if (!mine[0] && guestMayClaimOrphanDecks(userId)) {
     const taken = await sql.query<{ id: number }>(
       `select id from decks where user_id is not null limit 1`,
     );

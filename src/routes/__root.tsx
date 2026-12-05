@@ -17,6 +17,7 @@ export const Route = createRootRoute({
         name: "description",
         content: "The Threshold of Solace — draw a card, learn its meaning, keep a journal.",
       },
+      { name: "robots", content: "noindex, nofollow" },
       { name: "theme-color", content: "#070605" },
       { name: "color-scheme", content: "only dark" },
     ],

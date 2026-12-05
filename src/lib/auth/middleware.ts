@@ -29,9 +29,16 @@ export const authMiddleware = createMiddleware({ type: "function" })
   .client(async ({ next }) => {
     // Live preview (partitioned iframe): the session rides a bearer token, not a
     // cookie, so forward it to the server. Null when deployed (cookie auth), so
-    // this is a no-op there.
+    // this is a no-op there. The sandbox guest token is the same idea for a
+    // browser that has not signed in: one unguessable token, never an account id.
     const { getBearerToken } = await import("./client");
-    return next({ sendContext: { bearerToken: getBearerToken() ?? undefined } });
+    const { getSandboxGuestToken } = await import("./sandbox-guest");
+    return next({
+      sendContext: {
+        bearerToken: getBearerToken() ?? undefined,
+        sandboxGuestToken: getSandboxGuestToken() ?? undefined,
+      },
+    });
   })
   .server(async ({ next, context }) => {
     // ONLY import `*.server` modules here. This file is dual client/server
@@ -42,6 +49,6 @@ export const authMiddleware = createMiddleware({ type: "function" })
     const { requireVerifiedUser } = await import("./verify.server");
     // Reject scripted cross-site/sibling requests before touching per-user data.
     assertSameSiteRequest();
-    const user = await requireVerifiedUser(context.bearerToken);
+    const user = await requireVerifiedUser(context.bearerToken, context.sandboxGuestToken);
     return next({ context: { userId: user.id, email: user.email } });
   });

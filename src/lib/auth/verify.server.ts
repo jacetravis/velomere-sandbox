@@ -81,7 +81,10 @@ export async function getSessionUser(
  *   read/write everyone's rows.
  * - Auth disabled + no database -> the shared dev user id.
  */
-export async function requireVerifiedUser(bearerToken?: string): Promise<VerifiedUser> {
+export async function requireVerifiedUser(
+  bearerToken?: string,
+  sandboxGuestToken?: string | null,
+): Promise<VerifiedUser> {
   if (!authConfigured && !gateIdentityEnabled()) {
     if (databaseConfigured) {
       throw new Error(
@@ -92,8 +95,14 @@ export async function requireVerifiedUser(bearerToken?: string): Promise<Verifie
     return { id: DEV_USER_ID, email: null };
   }
   const user = await getSessionUser(bearerToken);
-  if (!user) throw new UnauthorizedError();
-  return user;
+  if (user) return user;
+  const { SANDBOX_ANONYMOUS } = await import("./sandbox-guest");
+  if (SANDBOX_ANONYMOUS) {
+    const { resolveSandboxGuest } = await import("./sandbox-guest.server");
+    const guestId = await resolveSandboxGuest(sandboxGuestToken);
+    if (guestId) return { id: guestId, email: null };
+  }
+  throw new UnauthorizedError();
 }
 
 export async function requireUserId(bearerToken?: string): Promise<string> {

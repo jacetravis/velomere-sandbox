@@ -8,6 +8,7 @@ import { SettingsRestorePanel, SettingsSavePanel } from "@/components/settings-p
 import { AI_CAPABILITIES, PROVENANCE_NOTE, REVOCATION_LIMIT, UNAFFECTED_WHEN_AI_OFF } from "@/lib/ai/inventory";
 import { aiSnapshot, commitAiChoice, deferSetup, retryConsentSave, useAiConsent, useSetupRequired } from "@/lib/ai/client";
 import { requestTutorial, setAutoWelcomeBlocked, updateTutorialProgress, dismissWelcome } from "@/lib/tutorials/progress";
+import { useCurrentUser } from "@/lib/auth/use-current-user";
 
 function Learn() {
   return (
@@ -35,6 +36,7 @@ function Learn() {
 type Step = "welcome" | "returning" | "ai" | "backup" | "done";
 
 export function SetupFlow() {
+  const user = useCurrentUser();
   const needed = useSetupRequired();
   const consent = useAiConsent();
   const [path, setPath] = useState<Step>("welcome");
@@ -55,6 +57,7 @@ export function SetupFlow() {
 
   useEffect(() => () => setAutoWelcomeBlocked(false), []);
 
+  if (user?.isSandboxGuest) return null;
   if (!needed && !celebrating) return null;
 
   const choose = async (state: "enabled" | "disabled") => {
@@ -156,6 +159,7 @@ export function SetupFlow() {
 }
 
 export function AiSettings() {
+  const user = useCurrentUser();
   const consent = useAiConsent();
   const [learn, setLearn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -189,8 +193,9 @@ export function AiSettings() {
       </p>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button type="button" variant="secondary" disabled={busy || (!on && consent.record?.state === "disabled" && consent.persist === "saved")} onClick={() => void choose("disabled")}>Keep AI off</Button>
-        <Button type="button" variant="secondary" disabled={busy || on} onClick={() => void choose("enabled")}>Use AI features</Button>
+        <Button type="button" variant="secondary" disabled={busy || on || user?.isSandboxGuest === true} onClick={() => void choose("enabled")}>Use AI features</Button>
       </div>
+      {user?.isSandboxGuest ? <p className="text-sm text-subtle">Model calls stay off on this link. This browser still keeps its own table, journal, and decks.</p> : null}
       {consent.persist === "pending" ? (
         <Button type="button" variant="ghost" className="justify-start px-0" disabled={busy} onClick={() => void retryConsentSave().catch((error) => toast(error instanceof Error ? error.message : "The account copy was not updated."))}>
           Try saving AI off to the account again

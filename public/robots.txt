@@ -1,0 +1,3 @@
+# Not access control. The sandbox stays unlisted; this only asks crawlers to skip it.
+User-agent: *
+Disallow: /

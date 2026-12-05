@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { loadConsent, saveConsent } from "@/lib/ai/consent-store";
 import type { AiChoice, BackupChoice } from "@/lib/ai/consent";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { guestMayEnableAi } from "@/lib/auth/sandbox-guest";
 import { getSql } from "@/lib/db";
 
 export async function requireAiEnabled(userId: string) {
@@ -45,6 +46,9 @@ export const setAiConsent = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
+    if (data.state === "enabled" && !guestMayEnableAi(context.userId)) {
+      throw new Error("AI stays off for this browser. Model calls are not available on this link.");
+    }
     if (data.expectedAccount && data.expectedAccount !== context.userId) {
       throw new Error("This was cancelled because the account changed.");
     }

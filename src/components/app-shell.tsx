@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { MessageCircle, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { SignInScreen } from "@/components/sign-in-screen";
+import { SANDBOX_ANONYMOUS } from "@/lib/auth/sandbox-guest";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,9 +51,28 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <SignInGate fallback={<SignInScreen />}>
+    <SignInGate
+      pending={
+        <div className="grid min-h-dvh place-items-center bg-bg">
+          <img src="/emblem.jpg" alt="" className="size-12 rounded-full opacity-80" />
+        </div>
+      }
+      fallback={SANDBOX_ANONYMOUS ? <GuestUnavailable /> : <SignInScreen />}
+    >
       <PrivateShell>{children}</PrivateShell>
     </SignInGate>
+  );
+}
+
+function GuestUnavailable() {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-bg px-6 text-center text-fg">
+      <div className="grid max-w-sm gap-3">
+        <img src="/emblem.jpg" alt="" className="mx-auto size-12 rounded-full" />
+        <p className="font-display text-2xl">This browser couldn’t open its own table.</p>
+        <p className="text-sm text-subtle">Nothing from another browser was opened. Refresh to try this browser again.</p>
+      </div>
+    </div>
   );
 }
 
@@ -147,7 +167,7 @@ function AccountMark() {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  if (!user || user.isDevFallback) return null;
+  if (!user || user.isDevFallback || user.isSandboxGuest) return null;
   const email = (user.primaryEmail || user.displayName || "Signed in").trim();
   const initial = email.charAt(0).toUpperCase() || "·";
   return (
@@ -186,8 +206,9 @@ function AccountMark() {
 }
 
 function useCanSignOut() {
+  const user = useCurrentUser();
   const gateSession = useSyncExternalStore(subscribeToNothing, hasGateSessionMarker, () => false);
-  return authEnabled && !gateSession;
+  return authEnabled && !gateSession && !user?.isSandboxGuest;
 }
 
 export function AccountSignOut() {
