@@ -1,7 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { ensureSandboxGuest } from "./sandbox-guest-api";
 import { SANDBOX_ANONYMOUS, getSandboxGuestToken, rememberSandboxGuestToken } from "./sandbox-guest";
 import { authClient, authEnabled } from "./client";
+import {
+  STARTUP_WAIT_MS,
+  createGuestStartup,
+  type StartupPhase,
+  type StartupRecord,
+} from "@/lib/startup-recovery";
 
 /** Normalized user shape used across the app, auth on or off. */
 export type AppUser = {
@@ -37,57 +43,91 @@ export type CurrentUserState = {
   isPending: boolean;
   /** The authenticated session id, or a stable dev id when auth is off. Null while pending or signed out. */
   sessionId: string | null;
+  /** Which opening step is on screen, if the table is not up yet. */
+  startupKind: "off" | "ready" | "session" | "guest";
+  /** Spinner, retry, or finished for the sandbox opening step. */
+  startupPhase: StartupPhase;
+  /** Starts one new opening attempt. Ignored while one is already pending. */
+  retryStartup: () => boolean;
 };
 
 const DEV_SESSION_ID = "dev-session";
+const IDLE_RECORD: StartupRecord = { attempt: 0, phase: "idle" };
+const idleStartup = {
+  startupKind: "off" as const,
+  startupPhase: "ready" as const,
+  retryStartup: () => false,
+};
 
-let guestOpen: Promise<{ userId: string; token: string | null }> | null = null;
+let guestStartup: ReturnType<typeof createGuestStartup> | null = null;
 
-function openGuest() {
-  guestOpen ??= ensureSandboxGuest({ data: { token: getSandboxGuestToken() } })
-    .then((guest) => {
-      if (guest.token) rememberSandboxGuestToken(guest.token);
-      return guest;
-    })
-    .finally(() => {
-      guestOpen = null;
-    });
-  return guestOpen;
+function guestStartupGate() {
+  guestStartup ??= createGuestStartup({
+    waitMs: STARTUP_WAIT_MS,
+    schedule: (fn, ms) => {
+      const id = window.setTimeout(fn, ms);
+      return () => window.clearTimeout(id);
+    },
+    open: (token) => ensureSandboxGuest({ data: { token } }),
+    readToken: getSandboxGuestToken,
+    rememberToken: rememberSandboxGuestToken,
+  });
+  return guestStartup;
+}
+
+function subscribeGuest(listener: () => void) {
+  return guestStartupGate().subscribe(listener);
+}
+
+function readGuestRecord() {
+  return guestStartupGate().record;
+}
+
+function subscribeIdle() {
+  return () => {};
+}
+
+function readIdle() {
+  return IDLE_RECORD;
+}
+
+function guestUser(id: string): AppUser {
+  return {
+    id,
+    displayName: "Guest",
+    primaryEmail: null,
+    profileImageUrl: null,
+    isDevFallback: false,
+    isSandboxGuest: true,
+  };
 }
 
 function useSandboxGuest(active: boolean): CurrentUserState {
-  const [state, setState] = useState<CurrentUserState>({ user: null, isPending: true, sessionId: null });
+  const enabled = active && SANDBOX_ANONYMOUS;
+  const record = useSyncExternalStore(
+    enabled ? subscribeGuest : subscribeIdle,
+    enabled ? readGuestRecord : readIdle,
+    readIdle,
+  );
   useEffect(() => {
-    if (!active || !SANDBOX_ANONYMOUS) return;
-    let cancel = false;
-    void openGuest()
-      .then((guest) => {
-        if (cancel) return;
-        setState({
-          user: {
-            id: guest.userId,
-            displayName: "Guest",
-            primaryEmail: null,
-            profileImageUrl: null,
-            isDevFallback: false,
-            isSandboxGuest: true,
-          },
-          isPending: false,
-          sessionId: guest.userId,
-        });
-      })
-      .catch((error) => {
-        if (!cancel) {
-          console.error(error instanceof Error ? error.message : "The guest table did not open.");
-          setState({ user: null, isPending: false, sessionId: null });
-        }
-      });
-    return () => {
-      cancel = true;
-    };
-  }, [active]);
-  if (!active || !SANDBOX_ANONYMOUS) return { user: null, isPending: false, sessionId: null };
-  return state;
+    if (!enabled) return;
+    const gate = guestStartupGate();
+    if (gate.record.phase === "idle") gate.begin();
+  }, [enabled]);
+  if (!enabled) {
+    return { user: null, isPending: false, sessionId: null, ...idleStartup, startupKind: "ready" };
+  }
+  const gate = guestStartupGate();
+  const phase = record.phase;
+  const guest = phase === "ready" ? gate.guest : null;
+  return {
+    user: guest ? guestUser(guest.userId) : null,
+    isPending: phase === "idle" || phase === "pending" || phase === "stalled",
+    sessionId: guest?.userId ?? null,
+    startupKind: "guest",
+    startupPhase: phase,
+    retryStartup: () => gate.retry(),
+  };
 }
 
 /**
@@ -113,9 +153,11 @@ function useSandboxGuest(active: boolean): CurrentUserState {
  * call keeps a stable hook order across every render of a given component.
  */
 export function useCurrentUserState(): CurrentUserState {
-  if (!authEnabled) return { user: DEV_USER, isPending: false, sessionId: DEV_SESSION_ID };
+  if (!authEnabled) {
+    return { user: DEV_USER, isPending: false, sessionId: DEV_SESSION_ID, ...idleStartup };
+  }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- authEnabled is constant for the app's lifetime
-  const { data, isPending } = authClient.useSession();
+  const { data, isPending, refetch } = authClient.useSession();
   const user = data?.user;
   const sessionId = typeof data?.session?.id === "string" ? data.session.id : null;
   const sessionUser: AppUser | null = user
@@ -129,8 +171,22 @@ export function useCurrentUserState(): CurrentUserState {
     : null;
   // eslint-disable-next-line react-hooks/rules-of-hooks -- authEnabled is constant for the app's lifetime
   const guest = useSandboxGuest(SANDBOX_ANONYMOUS && !isPending && !sessionUser);
-  if (sessionUser) return { user: sessionUser, isPending: false, sessionId };
-  if (isPending) return { user: null, isPending: true, sessionId: null };
+  if (sessionUser) {
+    return { user: sessionUser, isPending: false, sessionId, startupKind: "ready", startupPhase: "ready", retryStartup: () => false };
+  }
+  if (isPending) {
+    return {
+      user: null,
+      isPending: true,
+      sessionId: null,
+      startupKind: "session",
+      startupPhase: "pending",
+      retryStartup: () => {
+        void refetch();
+        return true;
+      },
+    };
+  }
   return guest;
 }
 
