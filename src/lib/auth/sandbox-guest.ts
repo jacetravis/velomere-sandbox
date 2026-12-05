@@ -9,6 +9,9 @@ const GUEST_ID_RE = /^guest_[0-9a-f]{32}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const TOKEN_KEY = "solace-sandbox-guest-token";
 
+/** How long the browser is asked to keep the guest credential cookie. Not a promise that journals last that long. */
+export const GUEST_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
+
 export function isSandboxGuestId(id: string | null | undefined): boolean {
   return typeof id === "string" && GUEST_ID_RE.test(id);
 }

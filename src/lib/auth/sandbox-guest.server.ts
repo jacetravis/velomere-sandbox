@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getRequest, setCookie } from "@tanstack/react-start/server";
 import { getSql } from "@/lib/db";
-import { isGuestToken, isSandboxGuestId, selectGuestCredential } from "@/lib/auth/sandbox-guest";
+import { isGuestToken, isSandboxGuestId, selectGuestCredential, GUEST_COOKIE_MAX_AGE_SECONDS } from "@/lib/auth/sandbox-guest";
 
 export const SANDBOX_GUEST_COOKIE = "solace_sandbox_guest";
 
@@ -38,7 +38,7 @@ function writeGuestCookie(token: string) {
     httpOnly: true,
     secure: requestIsSecure(),
     sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 400,
+    maxAge: GUEST_COOKIE_MAX_AGE_SECONDS,
   });
 }
 

@@ -62,6 +62,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { buildArchive, restoreArchive } from "@/lib/archive";
+import { assertGuestArchive, GUEST_EXPORT_SCOPE, GUEST_STORAGE_SUMMARY } from "@/lib/guest-export";
 import { JournalBackup } from "@/components/journal-backup";
 import { PresenceBench } from "@/components/solace-presence";
 import { AiSettings } from "@/components/setup-flow";
@@ -233,6 +234,7 @@ function DownloadLink({ href, download, children }: { href: string; download: st
 }
 
 function LibraryBackup() {
+  const { user } = useCurrentUserState();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [choose, setChoose] = useState(false);
@@ -245,6 +247,7 @@ function LibraryBackup() {
     setArchiving(true);
     try {
       const zipped = await buildArchive();
+      if (user?.isSandboxGuest) assertGuestArchive(zipped, user.id);
       const blob = new Blob([new Uint8Array(zipped)], { type: "application/zip" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -1517,6 +1520,12 @@ function SettingsBody() {
             summary="A deck zip or spreadsheet is imported on that deck’s page, up to 100 MB. A Velomere Archive is a different file. The Reading Table backup is a third file, and it overwrites."
           >
             <div className="grid gap-4">
+              {user?.isSandboxGuest ? (
+                <div className="grid gap-2 text-sm text-subtle">
+                  <p>{GUEST_STORAGE_SUMMARY}</p>
+                  <p>{GUEST_EXPORT_SCOPE}</p>
+                </div>
+              ) : null}
               <LibraryBackup />
               <ArchiveSettings embedded />
             </div>
