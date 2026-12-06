@@ -53,9 +53,16 @@ test("guest storage copy matches the allowlist and does not promise a lifetime",
   assert.match(copy.summary, /this browser/i);
   assert.match(copy.summary, /not an account/i);
   assert.match(copy.summary, /clear site data/i);
+  assert.match(copy.summary, /same browser again/i);
+  assert.match(copy.summary, /private window, another browser or device/i);
+  assert.match(copy.summary, /Unsaved drafts and Undo are not kept/i);
+  assert.match(copy.summary, /nothing is synced/i);
   assert.match(copy.scope, /readings, dreams, rituals, conversation text, labels, and deck names/);
   assert.match(copy.scope, /private journal entries/);
+  assert.match(copy.scope, /Anyone with the file can read that text/);
+  assert.match(copy.scope, /custom spreads, table card order, saved preferences, Undo/);
   assert.match(copy.scope, /browser-local file is library-only and cannot be restored/);
+  assert.match(copy.scope, /does not sync/);
   assert.doesNotMatch(`${copy.summary}\n${copy.scope}`, /400 days|forever|permanent|guaranteed|never expires|never be deleted|unlocked deck cards|table settings/i);
 });
 

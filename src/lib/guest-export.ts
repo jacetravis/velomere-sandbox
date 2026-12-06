@@ -6,7 +6,7 @@ import { GUEST_COOKIE_MAX_AGE_SECONDS, isSandboxGuestId } from "@/lib/auth/sandb
  * browsers drop site data, and this app has no deletion timer.
  */
 export const GUEST_STORAGE_SUMMARY =
-  "This browser keeps its own table. It is not an account. Nothing in the app deletes it on a timer, and the browser can still clear site data. Download a file if you want a copy you can keep.";
+  "This browser keeps this guest's saved journal, custom spreads, table card order, and saved preferences. Opening this same browser again still finds them. A private window, another browser or device, or if you clear site data, does not. Unsaved drafts and Undo are not kept past this page. This is not an account, and nothing is synced.";
 
 /** What a guest download contains. The builder copies these and nothing else. */
 export const GUEST_EXPORT_INCLUDES = ["readings", "dreams", "rituals", "conversations", "labels", "deck names"] as const;
@@ -24,7 +24,7 @@ export const GUEST_EXPORT_OMITS = [
 export const GUEST_ARCHIVE_KIND = "solace-guest-library";
 
 export const GUEST_EXPORT_SCOPE =
-  "Export all downloads this guest's readings, dreams, rituals, conversation text, labels, and deck names. Readings, dreams, rituals, and conversation text are private journal entries. It does not include the guest credential, cookies, keys, card pictures, the live physical shuffle, or another browser's rows. This browser-local file is library-only and cannot be restored. It is not a full table backup. If it cannot be prepared, nothing already stored is changed.";
+  "Export all downloads this guest's readings, dreams, rituals, conversation text, labels, and deck names. Readings, dreams, rituals, and conversation text are private journal entries. Anyone with the file can read that text. It does not include the guest credential, cookies, keys, card pictures, the live physical shuffle, custom spreads, table card order, saved preferences, Undo, or another browser's rows. This browser-local file is library-only and cannot be restored. It is not a full table backup and it does not sync. If it cannot be prepared, nothing already stored is changed.";
 
 const UNAVAILABLE = "This export is not available.";
 const SECRET = /solace-sandbox-guest-token|solace_sandbox_guest|DATABASE_URL|BEGIN [A-Z ]*PRIVATE KEY|solace-physical-v1:/i;
