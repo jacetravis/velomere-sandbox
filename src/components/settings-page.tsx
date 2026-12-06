@@ -63,6 +63,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { buildArchive, restoreArchive } from "@/lib/archive";
 import { buildGuestArchive, GUEST_EXPORT_SCOPE, GUEST_STORAGE_SUMMARY } from "@/lib/guest-export";
+import { StorageNotice } from "@/components/storage-notice";
 import { TABLE_BACKUP_EXPORT_COPY } from "@/lib/export-labels";
 import { decideTableRestore, previewTableRestore, type TableRestorePreview } from "@/lib/table-restore-preview";
 import { listDecks } from "@/lib/cards/server";
@@ -1715,6 +1716,7 @@ function SettingsBody() {
             summary="A deck zip or spreadsheet is imported on that deck’s page, up to 100 MB. A Velomere Archive is a different file. The Reading Table backup is a third file, and it overwrites."
           >
             <div className="grid gap-4">
+              <StorageNotice audience={isPending ? "unknown" : user?.isSandboxGuest ? "guest" : "account"} />
               {user?.isSandboxGuest ? (
                 <div className="grid gap-2 text-sm text-subtle">
                   <p>{GUEST_STORAGE_SUMMARY}</p>
