@@ -24,7 +24,7 @@ export const GUEST_EXPORT_OMITS = [
 export const GUEST_ARCHIVE_KIND = "solace-guest-library";
 
 export const GUEST_EXPORT_SCOPE =
-  "Export all downloads this guest's readings, dreams, rituals, conversation text, labels, and deck names. It does not include the guest credential, cookies, keys, card pictures, the live physical shuffle, or another browser's rows. This file is not a full table backup. If it cannot be prepared, nothing already stored is changed.";
+  "Export all downloads this guest's readings, dreams, rituals, conversation text, labels, and deck names. Readings, dreams, rituals, and conversation text are private journal entries. It does not include the guest credential, cookies, keys, card pictures, the live physical shuffle, or another browser's rows. This browser-local file is library-only and cannot be restored. It is not a full table backup. If it cannot be prepared, nothing already stored is changed.";
 
 const UNAVAILABLE = "This export is not available.";
 const SECRET = /solace-sandbox-guest-token|solace_sandbox_guest|DATABASE_URL|BEGIN [A-Z ]*PRIVATE KEY|solace-physical-v1:/i;
