@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { renumber, useSpreads } from "@/lib/spreads/store";
+import { saveCustomSpread } from "@/lib/spread-save";
+import { readWriteFailure } from "@/lib/storage-notice";
 import { fittedCardWidth } from "@/lib/spreads/fit";
 import type { QuarterTurn, SpreadDefinition, SpreadPosition } from "@/lib/spreads/engine";
 
@@ -20,6 +22,8 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
   const [draft, setDraft] = useState<SpreadDefinition | null>(source ? structuredClone(source) : null);
   const [selected, setSelected] = useState(source?.positions[0]?.id ?? "");
   const [dirty, setDirty] = useState(false);
+  const [saveNote, setSaveNote] = useState<"idle" | "saved" | "failed" | "quota">("idle");
+  const saveLock = useRef(false);
   const past = useRef<SpreadDefinition[]>([]);
   const future = useRef<SpreadDefinition[]>([]);
   const dirtyRef = useRef(false);
@@ -55,6 +59,7 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
     future.current = [];
     setDraft(next);
     setDirty(true);
+    setSaveNote((note) => (note === "saved" ? "idle" : note));
   };
   const marker = canvasBox.w
     ? fittedCardWidth({
@@ -85,21 +90,58 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
             if (!prev) return;
             future.current.push(draft);
             setDraft(prev);
+            setSaveNote((note) => (note === "saved" ? "idle" : note));
           }}>Undo</Button>
           <Button type="button" variant="secondary" disabled={!future.current.length} onClick={() => {
             const next = future.current.pop();
             if (!next) return;
             past.current.push(draft);
             setDraft(next);
+            setSaveNote((note) => (note === "saved" ? "idle" : note));
           }}>Redo</Button>
           <SaveButton dirty={dirty} onClick={() => {
-            const positions = renumber(draft.positions);
-            saveSpread({ ...draft, positions });
-            setDirty(false);
-            dirtyRef.current = false;
+            if (saveLock.current) return;
+            saveLock.current = true;
+            try {
+              const positions = renumber(draft.positions);
+              const body = { ...draft, positions };
+              if (body.categoryId !== "my-spreads") {
+                saveSpread(body);
+                setDirty(false);
+                dirtyRef.current = false;
+                return;
+              }
+              const current = useSpreads.getState();
+              const result = saveCustomSpread(current, body, Boolean(current.effective(body.id)), localStorage);
+              if (result.status !== "saved") {
+                setSaveNote(readWriteFailure(result.error) === "quota" ? "quota" : "failed");
+                return;
+              }
+              try {
+                useSpreads.setState(result.patch);
+              } catch (error) {
+                if (localStorage.getItem("solace-spreads") !== result.raw) {
+                  setSaveNote(readWriteFailure(error) === "quota" ? "quota" : "failed");
+                  return;
+                }
+              }
+              setDirty(false);
+              dirtyRef.current = false;
+              setSaveNote("saved");
+            } finally {
+              saveLock.current = false;
+            }
           }}>Save</SaveButton>
         </div>
       </div>
+      {saveNote === "saved" ? <p className="mt-3 text-sm text-subtle">Saved on this device.</p> : null}
+      {saveNote === "failed" || saveNote === "quota" ? (
+        <p className="mt-3 text-sm text-subtle">
+          {saveNote === "quota"
+            ? "Not saved on this device. This browser refused the write and reported that storage is full. These edits are still here. Use Save to try again."
+            : "Not saved on this device. These edits are still here. Use Save to try again."}
+        </p>
+      ) : null}
       <div className="mt-4 grid gap-3">
         <Label htmlFor="spread-name">Name</Label>
         <Input id="spread-name" value={draft.name} maxLength={80} onChange={(event) => change({ ...draft, name: event.target.value })} />
