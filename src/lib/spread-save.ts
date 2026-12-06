@@ -1,96 +1,58 @@
 import type { SpreadDefinition } from "@/lib/spreads/engine";
-import { rememberWriteError } from "@/lib/storage-notice";
-
-/** The fields the spread list already writes to this device. */
-export type SpreadPersistState = {
-  overlays: Record<string, SpreadDefinition>;
-  custom: SpreadDefinition[];
-  activeSpreadId: string;
-  standardOrder: string[];
-  customOrder: string[];
-  sectionOrder: string[];
-  session: unknown;
-};
-
-export type SpreadStorage = {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-  removeItem?: (key: string) => void;
-};
 
 export const SPREAD_STORAGE_KEY = "solace-spreads";
 
-export function nextCustomSpread(state: { custom: SpreadDefinition[]; customOrder: string[] }, spread: SpreadDefinition, present: boolean) {
-  const next = { ...spread, revision: Math.max(1, spread.revision) + (present ? 1 : 0) };
-  const custom = state.custom.some((item) => item.id === spread.id)
+function revisionOf(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** Next custom spread. The stored revision wins over a stale draft revision. */
+export function nextCustomSpread(state: { custom: SpreadDefinition[]; customOrder: string[] }, spread: SpreadDefinition) {
+  const stored = state.custom.find((item) => item.id === spread.id);
+  const base = Math.max(revisionOf(spread.revision), stored ? revisionOf(stored.revision) : 0);
+  const next = { ...spread, revision: Math.max(1, base) + (stored ? 1 : 0) };
+  const custom = stored
     ? state.custom.map((item) => (item.id === spread.id ? { ...next, categoryId: "my-spreads" as const } : item))
     : [...state.custom, { ...next, categoryId: "my-spreads" as const, factoryTemplateId: undefined }];
   const customOrder = state.customOrder.includes(next.id) ? state.customOrder : [...state.customOrder, next.id];
-  return { custom, customOrder };
+  const saved = custom.find((item) => item.id === spread.id) ?? next;
+  return { custom, customOrder, spread: saved };
 }
 
-function persisted(state: SpreadPersistState, custom: SpreadDefinition[], customOrder: string[]) {
-  return {
-    overlays: state.overlays,
-    custom,
-    activeSpreadId: state.activeSpreadId,
-    standardOrder: state.standardOrder,
-    customOrder,
-    sectionOrder: state.sectionOrder,
-    session: state.session,
-  };
+function readbackError() {
+  const error = new Error("The spread could not be read back from this device.");
+  error.name = "NotReadableError";
+  return error;
 }
 
-/**
- * Writes one custom spread and reads it back.
- * A thrown or unreadable write leaves the previous stored value in place when that can be done.
- */
-export function writeSpreadState(storage: SpreadStorage, key: string, state: SpreadPersistState): { ok: true; raw: string } | { ok: false; error: unknown } {
-  const raw = JSON.stringify({ state, version: 0 });
-  let previous: string | null;
+/** Confirms the stored custom spread. This does not write. */
+export function confirmSavedSpread(raw: string | null, expected: SpreadDefinition): { ok: true } | { ok: false; error: unknown } {
   try {
-    previous = storage.getItem(key);
-  } catch (error) {
-    return { ok: false, error };
-  }
-  try {
-    storage.setItem(key, raw);
-  } catch (error) {
-    return { ok: false, error };
-  }
-  let read: string | null;
-  try {
-    read = storage.getItem(key);
-  } catch (error) {
-    return { ok: false, error };
-  }
-  if (read !== raw) {
-    try {
-      if (previous == null) storage.removeItem?.(key);
-      else storage.setItem(key, previous);
-    } catch {
-      /* The write is still a failure if the previous value cannot be put back. */
+    if (typeof raw !== "string" || raw.length === 0) return { ok: false, error: readbackError() };
+    const parsed = JSON.parse(raw) as { state?: { custom?: unknown } };
+    const custom = parsed?.state?.custom;
+    if (!Array.isArray(custom)) return { ok: false, error: readbackError() };
+    const found = custom.find((item) => !!item && typeof item === "object" && (item as { id?: unknown }).id === expected.id) as Partial<SpreadDefinition> | undefined;
+    if (!found || found.name !== expected.name || found.revision !== expected.revision || found.description !== expected.description) {
+      return { ok: false, error: readbackError() };
     }
-    const error = new Error("The spread could not be read back from this device.");
-    error.name = "NotReadableError";
+    if (!Array.isArray(found.positions) || found.positions.length !== expected.positions.length) return { ok: false, error: readbackError() };
+    for (let index = 0; index < expected.positions.length; index += 1) {
+      if (found.positions[index]?.id !== expected.positions[index]?.id) return { ok: false, error: readbackError() };
+    }
+    return { ok: true };
+  } catch (error) {
     return { ok: false, error };
   }
-  return { ok: true, raw };
 }
 
-export function saveCustomSpread(
-  state: SpreadPersistState,
-  spread: SpreadDefinition,
-  present: boolean,
-  storage: SpreadStorage,
-  key = SPREAD_STORAGE_KEY,
-): { status: "saved"; patch: { custom: SpreadDefinition[]; customOrder: string[] }; raw: string } | { status: "failed"; error: unknown } {
-  if (spread.categoryId !== "my-spreads") return { status: "failed", error: new Error("This save is only for a custom spread.") };
-  const next = nextCustomSpread(state, spread, present);
-  const wrote = writeSpreadState(storage, key, persisted(state, next.custom, next.customOrder));
-  if (!wrote.ok) {
-    rememberWriteError(wrote.error, "unknown");
-    return { status: "failed", error: wrote.error };
+/** Reads this device's spread list. A denied storage getter is a failed read, not a throw. */
+export function readDeviceSpreadRaw(key = SPREAD_STORAGE_KEY): { ok: true; raw: string | null } | { ok: false; error: unknown } {
+  try {
+    const storage = globalThis.localStorage;
+    if (!storage || typeof storage.getItem !== "function") throw new Error("Browser storage is not available.");
+    return { ok: true, raw: storage.getItem(key) };
+  } catch (error) {
+    return { ok: false, error };
   }
-  return { status: "saved", patch: { custom: next.custom, customOrder: next.customOrder }, raw: wrote.raw };
 }

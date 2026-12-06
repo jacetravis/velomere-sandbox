@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { renumber, useSpreads } from "@/lib/spreads/store";
-import { saveCustomSpread } from "@/lib/spread-save";
 import { readWriteFailure } from "@/lib/storage-notice";
 import { fittedCardWidth } from "@/lib/spreads/fit";
 import type { QuarterTurn, SpreadDefinition, SpreadPosition } from "@/lib/spreads/engine";
@@ -111,20 +110,18 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
                 dirtyRef.current = false;
                 return;
               }
-              const current = useSpreads.getState();
-              const result = saveCustomSpread(current, body, Boolean(current.effective(body.id)), localStorage);
+              let result: { status: "saved"; spread: SpreadDefinition } | { status: "failed"; error: unknown };
+              try {
+                result = useSpreads.getState().saveCustom(body);
+              } catch (error) {
+                setSaveNote(readWriteFailure(error) === "quota" ? "quota" : "failed");
+                return;
+              }
               if (result.status !== "saved") {
                 setSaveNote(readWriteFailure(result.error) === "quota" ? "quota" : "failed");
                 return;
               }
-              try {
-                useSpreads.setState(result.patch);
-              } catch (error) {
-                if (localStorage.getItem("solace-spreads") !== result.raw) {
-                  setSaveNote(readWriteFailure(error) === "quota" ? "quota" : "failed");
-                  return;
-                }
-              }
+              setDraft(structuredClone(result.spread));
               setDirty(false);
               dirtyRef.current = false;
               setSaveNote("saved");
