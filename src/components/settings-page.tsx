@@ -66,6 +66,7 @@ import { buildGuestArchive, GUEST_EXPORT_SCOPE, GUEST_STORAGE_SUMMARY } from "@/
 import { StorageNotice } from "@/components/storage-notice";
 import { TABLE_BACKUP_EXPORT_COPY } from "@/lib/export-labels";
 import { decideTableRestore, previewTableRestore, type TableRestorePreview } from "@/lib/table-restore-preview";
+import { claimTableReplace, releaseTableReplace, replaceIsStale } from "@/lib/table-replace-boundary";
 import { listDecks } from "@/lib/cards/server";
 import { JournalBackup } from "@/components/journal-backup";
 import { PresenceBench } from "@/components/solace-presence";
@@ -250,6 +251,7 @@ function LibraryBackup() {
   const [preview, setPreview] = useState<Extract<TableRestorePreview, { ok: true }> | null>(null);
   const [previewBytes, setPreviewBytes] = useState<Uint8Array | null>(null);
   const inspectGen = useRef(0);
+  const replaceLock = useRef({ held: false });
   const [accessOffer, setAccessOffer] = useState<Array<"card" | "dream" | "ritual" | "solace">>([]);
 
   const clearPreview = () => {
@@ -375,12 +377,13 @@ function LibraryBackup() {
       clearPreview();
       return;
     }
+    if (!claimTableReplace(replaceLock.current)) return;
     const bytes = previewBytes;
     const generation = inspectGen.current;
     setConfirming(true);
     try {
       const consent = await requestUploadConsent();
-      if (!consent || generation !== inspectGen.current) return;
+      if (!consent || replaceIsStale(generation, inspectGen.current)) return;
       setArchiving(true);
       try {
         const restored = await restoreArchive(bytes);
@@ -406,12 +409,18 @@ function LibraryBackup() {
         setNotice(null);
         setOpen(false);
       } catch (err) {
+        try {
+          await queryClient.invalidateQueries();
+        } catch {
+          /* A cache refresh is not a rollback. */
+        }
         toast(err instanceof Error ? err.message : "Could not import that backup.");
       } finally {
         setArchiving(false);
       }
     } finally {
       setConfirming(false);
+      releaseTableReplace(replaceLock.current);
     }
   };
 
