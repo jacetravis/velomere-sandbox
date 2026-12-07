@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FreedomControl } from "@/components/art-preferences";
+import { CompanionDraftReview, type DraftCandidate } from "@/components/companion-draft-review";
 import { CompanionProgress } from "@/components/companion-progress";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +40,7 @@ export function CardArtStyle({ deckId }: { deckId: string }) {
   const [freedomTouched, setFreedomTouched] = useState(false);
   const [scope, setScope] = useState<"unlocked_only" | "unlock_all">("unlocked_only");
   const [confirmAll, setConfirmAll] = useState(false);
-  const [job, setJob] = useState<{ jobId: string; candidates: Array<{ membershipId: string; imageUrl: string; geometryUrl?: string | null }> } | null>(null);
+  const [job, setJob] = useState<{ jobId: string; candidates: DraftCandidate[] } | null>(null);
   const cards = deck.data?.cards ?? [];
   useEffect(() => {
     const saved = deck.data?.style;
@@ -84,10 +85,21 @@ export function CardArtStyle({ deckId }: { deckId: string }) {
     onError: (err: Error) => toast(err.message),
   });
   const publish = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (candidate: DraftCandidate) => {
       const op = captureAiOp();
       if (!aiOpCurrent(op)) throw new Error("AI is turned off for this account.");
-      await publishEncounterStyle({ data: { jobId: job?.jobId || "", approved: true } });
+      const staged = job?.candidates ?? [];
+      if (!candidate.renderId || staged.length !== 1 || staged[0]?.membershipId !== candidate.membershipId || staged[0]?.renderId !== candidate.renderId) {
+        throw new Error("That draft is not the selected card. Nothing was replaced.");
+      }
+      await publishEncounterStyle({
+        data: {
+          jobId: job?.jobId || "",
+          approved: true,
+          membershipId: candidate.membershipId,
+          renderId: candidate.renderId,
+        },
+      });
       return op;
     },
     onSuccess: (op) => {
@@ -124,7 +136,7 @@ export function CardArtStyle({ deckId }: { deckId: string }) {
       {scope === "unlock_all" ? (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" checked={confirmAll} onChange={(event) => setConfirmAll(event.target.checked)} />
-          This preview would replace {lockedCount} locked picture{lockedCount === 1 ? "" : "s"} in this deck only, after you approve. Other decks stay as they are.
+          This stages a draft only. A locked picture is not replaced. Other decks stay as they are.
         </label>
       ) : null}
       <p id="card-art-freedom-note" className="text-sm text-subtle">{freedomDescription(freedom).text}</p>
@@ -138,31 +150,17 @@ export function CardArtStyle({ deckId }: { deckId: string }) {
       </Button>
       <CompanionProgress active={preview.isPending} cards={eligible} />
       {eligible === 0 ? <p className="text-sm text-subtle">No unlocked cards. Unlock one, or confirm the whole deck.</p> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="secondary" disabled={!job || publish.isPending} onClick={() => publish.mutate()}>Approve and Save</Button>
-        <Button type="button" variant="ghost" disabled={!job || cancel.isPending} onClick={() => cancel.mutate()}>Cancel</Button>
-      </div>
-      {job ? job.candidates.map((candidate) => {
-        const card = cards.find((item: { membershipId: string; imageUrl: string | null; artRole?: string; geometryUrl?: string | null }) => item.membershipId === candidate.membershipId);
-        const role = card?.artRole;
-        const currentLabel = role === "companion" || role === "legacy" ? "Current artwork" : "Geometric Base";
-        const geometrySrc = candidate.geometryUrl || card?.geometryUrl || null;
-        return (
-          <div key={candidate.membershipId} className="grid grid-cols-2 gap-2">
-            <figure>
-              {geometrySrc ? <img src={geometrySrc} alt="" className="w-full rounded-xl" /> : <div className="aspect-[3.5/5.75] rounded-xl bg-bg" />}
-              <figcaption className="mt-1 text-xs text-subtle">Original geometry</figcaption>
-            </figure>
-            <figure>
-              <img src={candidate.imageUrl} alt="" className="w-full rounded-xl" />
-              <figcaption className="mt-1 text-xs text-subtle">Preview companion · freedom {freedom}</figcaption>
-            </figure>
-            {card?.imageUrl && geometrySrc && card.imageUrl !== geometrySrc ? (
-              <p className="col-span-2 text-xs text-subtle">{currentLabel} stays until you approve.</p>
-            ) : null}
-          </div>
-        );
-      }) : null}
+      {job ? (
+        <CompanionDraftReview
+          candidates={job.candidates}
+          cards={cards}
+          onKeep={(exact) => {
+            if (exact) cancel.mutate();
+            else setJob(null);
+          }}
+          onApprove={(candidate) => publish.mutate(candidate)}
+        />
+      ) : null}
     </div>
   );
 }
