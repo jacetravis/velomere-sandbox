@@ -10,7 +10,6 @@ import { PROMPT_VERSION } from "./companion-art.mjs";
 import { meaningFingerprint, readingForArt } from "./art-meaning.mjs";
 import { compileCodexManifest, legendOf, renderCodexOverlay } from "./codex-glyphs.mjs";
 import { clampFreedom, DEFAULT_INTERPRETIVE_FREEDOM, freedomDescription } from "./interpretive-freedom.mjs";
-import { companionDraftGate } from "./companion-draft-review.mjs";
 const STYLES = ENCOUNTER_STYLES;
 const PLATE = DEFAULT_ENCOUNTER_STYLE;
 const ENGINE_VERSION = "velomere-encounter-v17.1";
@@ -1817,12 +1816,7 @@ export async function previewStyle(sql, ownerId, { collectionId, scope, presetId
   return { jobId, status: "AWAITING_REVIEW", version: detail.version, candidates };
 }
 
-/**
- * @param {any} sql
- * @param {string} ownerId
- * @param {{ jobId: string, approved: boolean, membershipId?: string | null, renderId?: string | null }} input
- */
-export async function publishStyle(sql, ownerId, { jobId, approved, membershipId = null, renderId = null }) {
+export async function publishStyle(sql, ownerId, { jobId, approved }) {
   if (approved !== true) throw new Error("Save only after you have looked at the previews.");
   await ensureArtSchema(sql);
   const rows = await sql.query(
@@ -1837,23 +1831,10 @@ export async function publishStyle(sql, ownerId, { jobId, approved, membershipId
   const targets = parse(job.targets_json, []);
   const candidates = parse(job.candidates_json, []);
   if (candidates.length !== targets.length) throw new Error("The preview is incomplete. Nothing was replaced.");
-  const lockedRow = membershipId
-    ? await sql.query(
-      `select style_locked from vel_collection_memberships where id = $1 and owner_id = $2 and collection_id = $3`,
-      [membershipId, ownerId, job.collection_id],
-    )
-    : [];
-  const blocked = companionDraftGate({
-    membershipId,
-    renderId,
-    candidates,
-    locked: lockedRow[0] ? Number(lockedRow[0].style_locked) === 1 : membershipId != null,
-  });
-  if (blocked) throw new Error(blocked);
   for (const target of targets) {
     const candidate = candidates.find((item) => item.membershipId === target.membershipId);
     const current = await sql.query(
-      `select presentation_version, scene_hash, card_id, style_locked from vel_collection_memberships where id = $1 and owner_id = $2 and collection_id = $3`,
+      `select presentation_version, scene_hash, card_id from vel_collection_memberships where id = $1 and owner_id = $2 and collection_id = $3`,
       [target.membershipId, ownerId, job.collection_id],
     );
     const row = current[0];
@@ -1861,7 +1842,6 @@ export async function publishStyle(sql, ownerId, { jobId, approved, membershipId
       throw new Error("A card changed after the preview. Nothing was replaced.");
     }
     if (!candidate?.validated || candidate.sceneHash !== row.scene_hash) throw new Error("A preview does not match the frozen geometry. Nothing was replaced.");
-    if (Number(row.style_locked) === 1) throw new Error("This card is locked. Nothing was replaced.");
     if (candidate.meaningFingerprint) {
       const adopted = await sql.query(
         `select a.personal_json, a.source_snapshot_json
@@ -1890,6 +1870,12 @@ export async function publishStyle(sql, ownerId, { jobId, approved, membershipId
     );
     if (row.card_id) await sql.query(`update cards set image_url = $2 where id = $1`, [row.card_id, `/encounters/art/${candidate.renderId}`]);
   }
+  await sql.query(
+    `update vel_collection_memberships
+        set style_locked = 1, presentation_version = presentation_version + 1
+      where collection_id = $1 and owner_id = $2 and styled = 1 and style_locked = 0`,
+    [job.collection_id, ownerId],
+  );
   await sql.query(
     `update vel_encounter_collections set style_preset = $2, version = version + 1 where id = $1 and owner_id = $3`,
     [job.collection_id, job.preset_id, ownerId],

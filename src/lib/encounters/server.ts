@@ -505,14 +505,10 @@ export const previewEncounterStyle = createServerFn({ method: "POST" })
 export const publishEncounterStyle = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const raw = (input ?? {}) as { jobId?: unknown; approved?: unknown; membershipId?: unknown; renderId?: unknown };
+    const raw = (input ?? {}) as { jobId?: unknown; approved?: unknown };
     const jobId = String(raw.jobId ?? "");
-    const membershipId = String(raw.membershipId ?? "");
-    const renderId = String(raw.renderId ?? "");
     if (!/^[a-f0-9]{32}$/.test(jobId)) throw new Error("That preview is missing.");
-    if (!/^[a-f0-9]{32}$/.test(membershipId)) throw new Error("Choose the card before saving.");
-    if (!/^[a-f0-9]{32}$/.test(renderId)) throw new Error("That draft is missing.");
-    return { jobId, approved: raw.approved === true, membershipId, renderId };
+    return { jobId, approved: raw.approved === true };
   })
   .handler(async ({ data, context }) => {
     const sql = await getSql();

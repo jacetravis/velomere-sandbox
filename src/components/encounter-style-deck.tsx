@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { FreedomControl } from "@/components/art-preferences";
-import { CompanionDraftReview, type DraftCandidate } from "@/components/companion-draft-review";
+import { CompanionDraftReview } from "@/components/companion-draft-review";
 import { CompanionProgress } from "@/components/companion-progress";
 import { GeometryControl } from "@/components/geometry-control";
 import { geometryView } from "@/lib/cards/geometry-view";
@@ -84,7 +84,8 @@ export function EncounterStyleDeck({ collectionId }: { collectionId: string }) {
   const [freedomTouched, setFreedomTouched] = useState(false);
   const [scope, setScope] = useState<"unlocked_only" | "unlock_all">("unlocked_only");
   const [confirmAll, setConfirmAll] = useState(false);
-  const [job, setJob] = useState<{ jobId: string; candidates: DraftCandidate[] } | null>(null);
+  const [job, setJob] = useState<{ jobId: string; candidates: Array<{ membershipId: string; imageUrl: string; geometryUrl?: string | null }> } | null>(null);
+  const [compareId, setCompareId] = useState<string | null>(null);
   useEffect(() => {
     const id = window.location.hash === "#style" ? "style-preset" : window.location.hash === "#cards" ? "deck-cards" : "";
     if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
@@ -154,16 +155,11 @@ export function EncounterStyleDeck({ collectionId }: { collectionId: string }) {
   });
 
   const publish = useMutation({
-    mutationFn: async (candidate: DraftCandidate) => {
+    mutationFn: async () => {
       const op = captureAiOp();
       if (!aiOpCurrent(op)) throw new Error("AI is turned off for this account.");
-      const staged = job?.candidates ?? [];
-      if (!job || !candidate.renderId || staged.length !== 1 || staged[0]?.membershipId !== candidate.membershipId || staged[0]?.renderId !== candidate.renderId) {
-        throw new Error("That draft is not the selected card. Nothing was replaced.");
-      }
-      await publishEncounterStyle({
-        data: { jobId: job.jobId, approved: true, membershipId: candidate.membershipId, renderId: candidate.renderId },
-      });
+      if (!job) throw new Error("Preview the style first.");
+      await publishEncounterStyle({ data: { jobId: job.jobId, approved: true } });
       return op;
     },
     onSuccess: (op) => {
@@ -260,7 +256,7 @@ export function EncounterStyleDeck({ collectionId }: { collectionId: string }) {
         {scope === "unlock_all" ? (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={confirmAll} onChange={(event) => setConfirmAll(event.target.checked)} />
-            I understand locked pictures stay as they are. This review does not replace them. Other decks are not changed.
+            I understand this replaces every locked picture {landing ? "here" : "in this deck"} for this one job. Other decks are not changed.
           </label>
         ) : null}
         <p id="deck-freedom-note" className="text-sm text-subtle">{freedomDescription(freedom).text}</p>
@@ -275,22 +271,49 @@ export function EncounterStyleDeck({ collectionId }: { collectionId: string }) {
         </Button>
         <CompanionProgress active={preview.isPending} cards={eligible} />
         {blockReason ? <p className="text-sm text-subtle">{blockReason}</p> : null}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" disabled={!job || publish.isPending} onClick={() => publish.mutate()}>Approve and Save Styles</Button>
+          <Button type="button" variant="ghost" disabled={!job || cancel.isPending} onClick={() => cancel.mutate()}>Cancel</Button>
+        </div>
           </>
         ) : (
           <p className="text-sm text-subtle">Companion artwork stays as it is. New image generation is off until AI is turned on in Settings. Geometry and the cards already here are unchanged.</p>
         )}
       </div>
       {job && ai ? (
-        <div className="mt-4">
-          <CompanionDraftReview
-            candidates={job.candidates}
-            cards={cards}
-            onKeep={(exact) => {
-              if (exact) cancel.mutate();
-              else setJob(null);
-            }}
-            onApprove={(candidate) => publish.mutate(candidate)}
-          />
+        <div className="mt-4 grid gap-4">
+          <h2 className="font-display text-2xl">Preview</h2>
+          <p className="text-sm text-subtle">Nothing is published until you approve. Cancel leaves the current pictures and locks alone.</p>
+          {job.candidates.map((candidate) => {
+            const card = cards.find((item: { membershipId: string; imageUrl: string | null; artRole?: string; geometryUrl?: string | null }) => item.membershipId === candidate.membershipId);
+            const role = card?.artRole;
+            const currentLabel = role === "companion" || role === "legacy" ? "Current artwork" : "Geometric Base";
+            const geometrySrc = candidate.geometryUrl || card?.geometryUrl || null;
+            return (
+              <div key={candidate.membershipId} className="grid grid-cols-2 gap-2">
+                <figure>
+                  {geometrySrc ? <img src={geometrySrc} alt="" className="w-full rounded-xl" /> : <div className="aspect-[3.5/5.75] rounded-xl bg-surface" />}
+                  <figcaption className="mt-1 text-xs text-subtle">Original geometry</figcaption>
+                </figure>
+                <figure>
+                  <img src={candidate.imageUrl} alt="" className="w-full rounded-xl" />
+                  <figcaption className="mt-1 text-xs text-subtle">Preview companion · {STYLES.find((style) => style.id === preset)?.label} · freedom {freedom}</figcaption>
+                </figure>
+                {card?.imageUrl && geometrySrc && card.imageUrl !== geometrySrc ? (
+                  <p className="col-span-2 text-xs text-subtle">{currentLabel} stays until you approve.</p>
+                ) : null}
+                <Button type="button" variant="ghost" className="col-span-2 justify-self-start" onClick={() => setCompareId(candidate.membershipId)}>Compare this draft</Button>
+                {compareId === candidate.membershipId ? (
+                  <CompanionDraftReview
+                    draftUrl={candidate.imageUrl}
+                    currentUrl={card?.imageUrl}
+                    geometryUrl={geometrySrc}
+                    onClose={() => setCompareId(null)}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       <div id="deck-cards" className="mt-6 grid gap-4">
