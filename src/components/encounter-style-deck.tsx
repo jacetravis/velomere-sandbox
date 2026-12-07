@@ -8,7 +8,6 @@ import { AppShell } from "@/components/app-shell";
 import { FreedomControl } from "@/components/art-preferences";
 import { CompanionDraftReview } from "@/components/companion-draft-review";
 import { CompanionProgress } from "@/components/companion-progress";
-import { OneCardStylePreview } from "@/components/one-card-style-preview";
 import { GeometryControl } from "@/components/geometry-control";
 import { geometryView } from "@/lib/cards/geometry-view";
 import { ExplainSymbols } from "@/components/explain-symbols";
@@ -266,6 +265,7 @@ export function EncounterStyleDeck({ collectionId }: { collectionId: string }) {
         <select id="style-preset" className="rounded-xl border border-border bg-bg px-3 py-3" value={preset} onChange={(event) => { setPresetTouched(true); setPreset(event.target.value as (typeof STYLES)[number]["id"]); }}>
           {STYLES.map((style) => <option key={style.id} value={style.id}>{style.label}</option>)}
         </select>
+        <p className="text-sm text-subtle">A separate one-card style preview is not available.</p>
         <FreedomControl id="deck-freedom" hideNote value={freedom} onChange={(level) => { setFreedomTouched(true); setFreedom(level); }} />
         <Button type="button" className="w-full sm:w-auto" onClick={() => preview.mutate()} disabled={blocked || preview.isPending}>
           {preview.isPending ? `Applying style to ${eligible} ${eligible === 1 ? "card" : "cards"}…` : landing ? "Apply style" : "Stylize Deck"}
@@ -281,18 +281,6 @@ export function EncounterStyleDeck({ collectionId }: { collectionId: string }) {
           <p className="text-sm text-subtle">Companion artwork stays as it is. New image generation is off until AI is turned on in Settings. Geometry and the cards already here are unchanged.</p>
         )}
       </div>
-      <OneCardStylePreview
-        collectionId={collectionId}
-        styleId={preset}
-        styleLabel={STYLES.find((style) => style.id === preset)?.label ?? "This style"}
-        cards={cards.map((card: SavedCard) => ({
-          membershipId: card.membershipId,
-          name: card.name,
-          imageUrl: card.imageUrl,
-          geometryUrl: card.geometryUrl,
-        }))}
-        staged={null}
-      />
       {job && ai ? (
         <div className="mt-4 grid gap-4">
           <h2 className="font-display text-2xl">Preview</h2>

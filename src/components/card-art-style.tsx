@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { FreedomControl } from "@/components/art-preferences";
 import { CompanionDraftReview } from "@/components/companion-draft-review";
 import { CompanionProgress } from "@/components/companion-progress";
-import { OneCardStylePreview } from "@/components/one-card-style-preview";
 import { Button } from "@/components/ui/button";
 import {
   cancelEncounterStyle,
@@ -135,19 +134,8 @@ export function CardArtStyle({ deckId }: { deckId: string }) {
       <select id="card-art-style" className="rounded-xl border border-border bg-bg px-3 py-3" value={preset} onChange={(event) => { setPresetTouched(true); setPreset(event.target.value as (typeof STYLES)[number]["id"]); }}>
         {STYLES.map((style) => <option key={style.id} value={style.id}>{style.label}</option>)}
       </select>
+      <p className="text-sm text-subtle">A separate one-card style preview is not available.</p>
       <FreedomControl id="card-art-freedom" hideNote value={freedom} onChange={(level) => { setFreedomTouched(true); setFreedom(level); }} />
-      <OneCardStylePreview
-        collectionId={match.id}
-        styleId={preset}
-        styleLabel={STYLES.find((style) => style.id === preset)?.label ?? "This style"}
-        cards={cards.map((card: { membershipId: string; name?: string; imageUrl?: string | null; geometryUrl?: string | null }) => ({
-          membershipId: card.membershipId,
-          name: card.name,
-          imageUrl: card.imageUrl,
-          geometryUrl: card.geometryUrl,
-        }))}
-        staged={null}
-      />
       <Button type="button" className="w-full" disabled={blocked || preview.isPending} onClick={() => preview.mutate()}>
         {preview.isPending ? `Applying style to ${eligible} ${eligible === 1 ? "card" : "cards"}…` : "Stylize Deck"}
       </Button>
