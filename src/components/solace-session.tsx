@@ -8,6 +8,7 @@ import { deviceVars, flushMountedLeft, renderedLensBox, socketOnScreen } from "@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { QuietNoteRows } from "@/components/solace-quiet-notes";
 import { SolaceMarkdown } from "@/components/solace-markdown";
 import { SolacePresence, releasePresence, type PresenceMode } from "@/components/solace-presence";
 import { Button } from "@/components/ui/button";
@@ -1971,39 +1972,20 @@ function SolaceQuietNotes() {
   const blocked = !ai || session.sending || session.hearing || session.voicing || session.housingDrag || composing || (typeof document !== "undefined" && document.hidden);
   if (blocked || (!showNote && !showSuggestion)) return null;
   return (
-    <div className="grid gap-1" data-solace-quiet="true">
-      {showNote ? (
-        <p className="text-xs leading-snug text-subtle" aria-label="Noticed. This did not change the table.">
-          {note}{" "}
-          <button type="button" className="underline underline-offset-2" aria-label="Ask about this notice. This does not change the table." onClick={() => { if (note) session.setDraft(note); }}>Ask</button>
-          {" "}
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            aria-label="Dismiss this notice"
-            onClick={() => {
-              const key = evidenceRef.current;
-              if (key) writeObservationMemory(dismissObservation(readObservationMemory(), key));
-              setNote(null);
-            }}
-          >Dismiss</button>
-        </p>
-      ) : null}
-      {showSuggestion ? (
-        <p className="text-xs leading-snug text-subtle" aria-label="Suggestion. Optional and not applied.">
-          {suggestion}{" "}
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            aria-label="Put this question in the draft. Not applied."
-            onClick={() => {
-              const result = followSuggestion(proposalRef.current);
-              if (result.draft) session.setDraft(result.draft);
-            }}
-          >Use this question</button>
-        </p>
-      ) : null}
-    </div>
+    <QuietNoteRows
+      note={showNote ? note : null}
+      suggestion={showSuggestion ? suggestion : null}
+      onAsk={() => { if (note) session.setDraft(note); }}
+      onDismiss={() => {
+        const key = evidenceRef.current;
+        if (key) writeObservationMemory(dismissObservation(readObservationMemory(), key));
+        setNote(null);
+      }}
+      onUse={() => {
+        const result = followSuggestion(proposalRef.current);
+        if (result.draft) session.setDraft(result.draft);
+      }}
+    />
   );
 }
 
