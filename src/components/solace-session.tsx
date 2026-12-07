@@ -643,11 +643,17 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     openEar(true);
   };
 
-  const stopReading = (resume?: boolean) => {
-    const keepListening = resume ?? runtime.handsFree;
+  const cancelSpeech = () => {
+    voiceGen.current += 1;
+    window.clearTimeout(resumeTimer.current);
     stopSpeaking();
     setVoicing(false);
     setSpokenMark(null);
+  };
+
+  const stopReading = (resume?: boolean) => {
+    const keepListening = resume ?? runtime.handsFree;
+    cancelSpeech();
     if (!keepListening) {
       if (!runtime.hearing) setEarStatus("Idle");
       return;
@@ -925,6 +931,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     speakAloud(
       last.content,
       () => {
+        if (voiceGen.current !== token) return;
         setVoicing(false);
         if (!runtime.allowResume(token, voiceGen.current)) {
           setEarStatus("Idle");
@@ -932,7 +939,10 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
         }
         resumeListening(token);
       },
-      setSpokenMark,
+      (mark) => {
+        if (voiceGen.current !== token) return;
+        setSpokenMark(mark);
+      },
     );
     // New replies only. History already on the thread is seeded when the account is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1054,17 +1064,17 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     speakAloud(text, () => {
       if (voiceGen.current !== token) return;
       setVoicing(false);
-    }, setSpokenMark);
+    }, (mark) => {
+      if (voiceGen.current !== token) return;
+      setSpokenMark(mark);
+    });
   };
 
   const setSpeakReplies = (on: boolean) => {
     setSpeakRepliesState(on);
     runtime.setSpeakReplies(on);
     rememberSpeak(on);
-    if (!on) {
-      stopSpeaking();
-      setVoicing(false);
-    }
+    if (!on) cancelSpeech();
   };
 
   useEffect(() => {
@@ -1703,7 +1713,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
                   {voicing ? <span className="solace-stop" /> : hearing ? <Square className="size-4" /> : <Mic className="size-4" />}
                 </button>
                 {voicing ? (
-                  <button type="button" className="rounded-full border border-border px-3 py-2 text-sm" onClick={() => { stopSpeaking(); setVoicing(false); }}>
+                  <button type="button" className="rounded-full border border-border px-3 py-2 text-sm" onClick={() => cancelSpeech()}>
                     Stop playback
                   </button>
                 ) : null}
