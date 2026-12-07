@@ -311,7 +311,7 @@ export function prepareSolaceOutbound<T>(input: {
   if (!input.ai) return null;
   const resonance = resonanceForTurn({ lookup: input.lookup, message: input.message, revealed: input.revealed });
   const reference = input.reference && input.lookup
-    ? { show: true as const, focus: acceptedFocus(focusFromRevealed(input.revealed)) }
+    ? { show: true as const, focus: [] as { deckId: string; cardId: string }[] }
     : undefined;
   return { reading: input.reading, ...(resonance ? { resonance } : {}), ...(reference ? { reference } : {}) };
 }

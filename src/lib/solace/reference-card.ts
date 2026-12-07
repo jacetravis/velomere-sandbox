@@ -441,7 +441,7 @@ export function evidencePrompt(packet: EvidencePacket) {
     ].filter(Boolean).join(" "),
   );
   const lines = [
-    "Reference evidence for this request only. Opaque ids expire when the request ends. Do not invent ids, images, links, or journal entries.",
+    "Reference evidence for this request only. These cards were mentioned, looked up, or referenced. They are not positions in the spread, even when a face-up card has the same name. Opaque ids expire when the request ends. Do not invent ids, images, links, or journal entries.",
     ...cards,
     ...journals,
   ];

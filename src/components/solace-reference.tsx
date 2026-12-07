@@ -14,8 +14,10 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { isSandboxGuestId } from "@/lib/auth/sandbox-guest";
 import { listCards } from "@/lib/cards/server";
 import { useJournal } from "@/lib/journal/store";
-import { referenceCardsEnabled, resonanceLookupEnabled } from "@/lib/solace/capabilities";
+import { referenceCardsEnabled, readingContextEnabled, resonanceLookupEnabled } from "@/lib/solace/capabilities";
+import { referenceRoleText } from "@/lib/solace/card-source";
 import { describeJournalCitation, describeReferenceSource, type PublicJournalSource } from "@/lib/solace/reference-card";
+import { peekFaceUp } from "@/lib/solace/reading-surface";
 import {
   bindReferenceAccount,
   bindReferenceConversation,
@@ -73,7 +75,9 @@ export function SolaceReferenceLayer() {
   const [viewing, setViewing] = useState<Offer | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const [perm, setPerm] = useState(0);
+  const [faces, setFaces] = useState(peekFaceUp);
   const accountId = user?.id ?? null;
+  const share = readingContextEnabled(accountId);
 
   useEffect(() => {
     bindReferenceAccount(accountId);
@@ -82,9 +86,16 @@ export function SolaceReferenceLayer() {
     bindReferenceConversation(conversationId || null);
   }, [conversationId]);
   useEffect(() => {
-    const bump = () => setPerm((value) => value + 1);
+    const bump = () => {
+      setPerm((value) => value + 1);
+      setFaces(peekFaceUp());
+    };
     window.addEventListener("solace-reading-context", bump);
-    return () => window.removeEventListener("solace-reading-context", bump);
+    window.addEventListener("solace-faces", bump);
+    return () => {
+      window.removeEventListener("solace-reading-context", bump);
+      window.removeEventListener("solace-faces", bump);
+    };
   }, []);
   useEffect(() => {
     if (!ai || !referenceCardsEnabled(accountId) || !resonanceLookupEnabled(accountId)) clearReference();
@@ -134,6 +145,9 @@ export function SolaceReferenceLayer() {
     setViewing(null);
     closeReferenceDetail();
   };
+  const roleText = shown
+    ? referenceRoleText({ deckId: shown.deckId, cardId: shown.cardId, share, faceUp: share ? faces.faces : [] })
+    : "";
   const thumb = shown && !keyboard && typeof document !== "undefined"
     ? createPortal(
         <div
@@ -146,7 +160,7 @@ export function SolaceReferenceLayer() {
                 type="button"
                 className="block w-full overflow-hidden rounded-md shadow-card"
                 style={{ opacity: 0.68 }}
-                aria-label={`Solace reference, ${shown.cardName}, deck ${shown.deckId} ${shown.deckName}, card ${shown.cardId}. Not drawn. Open the card.`}
+                aria-label={`Solace reference, ${shown.cardName}, deck ${shown.deckId} ${shown.deckName}, card ${shown.cardId}. ${roleText} Open the card.`}
                 onClick={open}
               >
                 <span className="relative block aspect-[2/3] overflow-hidden bg-[#f7f3ea]">
@@ -175,7 +189,7 @@ export function SolaceReferenceLayer() {
               <p className="text-[10px] leading-tight text-subtle">{shown.deckName}</p>
               <p className="text-[10px] leading-tight text-subtle">Deck {shown.deckId} · Card {shown.cardId}</p>
             </div>
-            <p className="sr-only">Not drawn. This card is not on the table.</p>
+            <p className="sr-only">{roleText}</p>
           </div>
         </div>,
         document.body,
@@ -188,6 +202,7 @@ export function SolaceReferenceLayer() {
       <ReferenceDetail
         accountId={accountId}
         offer={viewing}
+        roleText={viewing ? referenceRoleText({ deckId: viewing.deckId, cardId: viewing.cardId, share, faceUp: share ? faces.faces : [] }) : ""}
         card={cardFor(viewing)}
         pending={cardQuery.isPending}
         onClose={close}
@@ -213,6 +228,7 @@ export function SolaceReferenceLayer() {
 function ReferenceDetail({
   accountId,
   offer,
+  roleText,
   card,
   pending,
   onClose,
@@ -221,6 +237,7 @@ function ReferenceDetail({
 }: {
   accountId: string | null;
   offer: Offer | null;
+  roleText: string;
   card: InstalledCard | null;
   pending: boolean;
   onClose: () => void;
@@ -263,7 +280,7 @@ function ReferenceDetail({
           <DialogDescription>
             {offer?.deckName ? `${offer.deckName}. ` : ""}
             {offer ? `Deck ${offer.deckId}, card ${offer.cardId}. ` : ""}
-            Solace reference. Not drawn, and not a position in this reading.
+            Solace reference. {roleText}
           </DialogDescription>
         </DialogHeader>
         {card ? (

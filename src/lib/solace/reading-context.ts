@@ -133,7 +133,7 @@ export function formatReadingData(snapshot: ReturnType<typeof projectReading>) {
     question,
     ...lines,
     omitted,
-    "A card named earlier in the conversation is not the one shown unless it is listed here.",
+    "A card named earlier in the conversation is not the one shown unless it is listed here. The same display name from another deck is not this position.",
   ]
     .filter(Boolean)
     .join("\n")
