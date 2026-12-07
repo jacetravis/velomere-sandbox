@@ -673,21 +673,24 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  const answerFailureCopy = (allowed: boolean, message?: unknown) => {
+  const answerFailureCopy = (phase: "preflight" | "attempted", allowed: boolean, message?: unknown) => {
     const snap = aiSnapshot();
-    const enabled = snap.status === "chosen" && snap.record?.state === "enabled" && snap.persist === "saved";
+    const savedOn = snap.status === "chosen" && snap.record?.state === "enabled" && snap.persist === "saved";
+    const savedOff = snap.status === "chosen" && snap.record?.state === "disabled" && snap.persist === "saved";
     const status = snap.status === "waiting" || snap.status === "unavailable" || snap.status === "unchosen"
       ? snap.status
-      : enabled
+      : savedOn
         ? "enabled"
-        : "disabled";
+        : savedOff
+          ? "disabled"
+          : "unsaved";
     return describeAnswerFailure(answerFailureKind({
       guest: isSandboxGuestId(accountRef.current),
       accountId: accountRef.current,
       status,
       allowed,
       message,
-    }));
+    }), phase);
   };
 
   const refreshAccess = () => Promise.race([flushAccountLibrary(), new Promise((resolve) => window.setTimeout(resolve, 1200))]);
@@ -740,7 +743,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     if (!note || !(state.resumed || state.vowAt)) return;
     if (!readySeat || readySeat.accountId !== accountRef.current || isPending) return;
     if (!aiDispatchAllowed() || !accountRef.current) {
-      toast(answerFailureCopy(false));
+      toast(answerFailureCopy("preflight", false));
       return;
     }
     const prepared = prepareOutgoing(state.messages, note, () => crypto.randomUUID());
@@ -819,7 +822,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
       if (outcome !== "failed") return;
       failTurn(prepared.turnId, note, bound.accountId, bound.conversationId);
       setPresenceFault(true);
-      toast(answerFailureCopy(aiDispatchAllowed(), error instanceof Error ? error.message : undefined));
+      toast(answerFailureCopy("attempted", aiDispatchAllowed(), error instanceof Error ? error.message : undefined));
     } finally {
       if (ticket.op === runtime.op) setSending(false);
     }
@@ -829,7 +832,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     if (!proposed || runtime.busy) return null;
     if (!readySeat || readySeat.accountId !== accountRef.current || isPending) return null;
     if (!aiDispatchAllowed() || !accountRef.current) {
-      toast(answerFailureCopy(false));
+      toast(answerFailureCopy("preflight", false));
       return null;
     }
     const ticket = runtime.beginSend(".", true, aiGeneration(), useSolace.getState().conversationId, true);

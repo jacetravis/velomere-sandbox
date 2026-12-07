@@ -1,4 +1,5 @@
-export type AnswerFailureKind = "ai-off" | "waiting" | "guest" | "unavailable" | "provider" | "unknown";
+export type AnswerFailureKind = "ai-off" | "waiting" | "not-ready" | "guest" | "unavailable" | "provider" | "unknown";
+export type AnswerPhase = "preflight" | "attempted";
 
 const PROVIDER = new Set([
   "Couldn’t answer just now. Try again.",
@@ -15,7 +16,7 @@ const UNAVAILABLE = new Set([
 export function answerFailureKind(input: {
   guest: boolean;
   accountId: string | null;
-  status: "waiting" | "unavailable" | "unchosen" | "chosen" | "disabled" | "enabled";
+  status: "waiting" | "unavailable" | "unchosen" | "chosen" | "disabled" | "unsaved" | "enabled";
   allowed: boolean;
   message?: unknown;
 }): AnswerFailureKind {
@@ -23,6 +24,7 @@ export function answerFailureKind(input: {
   if (!input.allowed) {
     if (!input.accountId || input.status === "unavailable") return "unavailable";
     if (input.status === "waiting") return "waiting";
+    if (input.status === "unchosen" || input.status === "unsaved") return "not-ready";
     return "ai-off";
   }
   const message = typeof input.message === "string" ? input.message : "";
@@ -32,18 +34,21 @@ export function answerFailureKind(input: {
   return "unknown";
 }
 
-export function describeAnswerFailure(kind: AnswerFailureKind): string {
+export function describeAnswerFailure(kind: AnswerFailureKind, phase: AnswerPhase): string {
+  const local = phase === "preflight" ? " Nothing was sent." : "";
   switch (kind) {
     case "ai-off":
-      return "AI is turned off. Nothing was sent. Turn it on in settings if you want an answer.";
+      return `AI is turned off.${local} Turn it on in settings if you want an answer.`;
     case "waiting":
-      return "AI permission is still loading. Nothing was sent.";
+      return `AI permission is still loading.${local}`;
+    case "not-ready":
+      return `AI permission is not ready.${local}`;
     case "guest":
-      return "AI stays off on this link. Nothing was sent to a model.";
+      return phase === "preflight" ? "AI stays off on this link. Nothing was sent to a model." : "AI stays off on this link.";
     case "unavailable":
-      return "AI is not available for this account. Nothing was changed.";
+      return `AI is not available for this account.${local}`;
     case "provider":
-      return "Solace didn’t answer. You can retry this message. AI stays as it was.";
+      return "Solace didn’t answer. You can retry this message.";
     case "unknown":
       return "Solace didn’t answer.";
   }
