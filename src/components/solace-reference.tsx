@@ -16,7 +16,7 @@ import { listCards } from "@/lib/cards/server";
 import { useJournal } from "@/lib/journal/store";
 import { referenceCardsEnabled, resonanceLookupEnabled } from "@/lib/solace/capabilities";
 import { REFERENCE_ROLE_TEXT } from "@/lib/solace/card-source";
-import { describeJournalCitation, describeReferenceSource, type PublicJournalSource } from "@/lib/solace/reference-card";
+import { describeJournalCitation, describeReferenceSource, describeReplyBasis, type PublicJournalSource } from "@/lib/solace/reference-card";
 import {
   bindReferenceAccount,
   bindReferenceConversation,
@@ -322,9 +322,7 @@ function ReferenceDetail({
               ) : (
                 <p>Checking deck {offer?.deckId}, card {offer?.cardId}.</p>
               )}
-              <p className="text-subtle">
-                {offer?.grounding === "located-after" ? "Located in your deck after this reply. Not drawn." : "Installed card text supplied for this reply. Not drawn."}
-              </p>
+              <p className="text-subtle">{describeReplyBasis(offer)}</p>
             </li>
             {offer?.sources.filter((source): source is PublicJournalSource => source.kind === "journal").map((source) => {
               const citation = journalCitation(source, accountId, { readings, dreams, rituals, conversations });

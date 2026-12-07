@@ -326,6 +326,17 @@ export function describeReferenceSource(input: {
   return blankSource("none", "missing", `No installed card was identified. Unverified. ${ABSENT}`);
 }
 
+/** What this reply recorded. It does not infer why the words were chosen. */
+export function describeReplyBasis(reference: { grounding?: "provided" | "located-after" | null } | null): string {
+  if (reference?.grounding === "provided") {
+    return "Installed card text supplied for this reply. Not drawn. This is not a record of why the reply was written. Other shared context was not recorded.";
+  }
+  if (reference?.grounding === "located-after") {
+    return "Located in your deck after this reply. Not cited in the reply. Not drawn. Other shared context was not recorded.";
+  }
+  return "A source for this reply was not recorded.";
+}
+
 export function selectReferenceCards(input: {
   accountId: string;
   cards: OwnedCard[];
