@@ -7,12 +7,10 @@ import { evidencePrompt, selectReferenceCards, type OwnedCard } from "./referenc
 import { formatReadingData, projectReading } from "./reading-context.ts";
 import { bindReadingAccount, captureLiveReading, clearFaceUpReading, peekFaceUp, publishFaceUpReading } from "./reading-surface.ts";
 import { prepareSolaceOutbound } from "./resonance.ts";
+import { readingFixture } from "./reading-fixture.ts";
 import type { SpreadFace } from "./reading-context.ts";
 
-const LIBRARY: OwnedCard[] = [
-  { deckId: "4", cardId: "9", deckName: "Velomere", name: "The Moon" },
-  { deckId: "8", cardId: "9", deckName: "Other", name: "The Moon" },
-];
+const LIBRARY: OwnedCard[] = [readingFixture.paper, readingFixture.glass];
 
 function revealedOf(reading: ReturnType<typeof captureLiveReading>) {
   return reading?.snapshot.revealed;
@@ -67,36 +65,41 @@ test("a reference label does not claim a table position, and consented lookup fo
     const outboundSource = readFileSync(new URL("./resonance.ts", import.meta.url), "utf8");
     assert.match(outboundSource, /focus: acceptedFocus\(focusFromRevealed\(input\.revealed\)\)/);
 
+    assert.equal(readingFixture.paper.name, readingFixture.glass.name);
+    assert.notEqual(readingFixture.paper.deckId, readingFixture.glass.deckId);
+    assert.notEqual(readingFixture.paper.cardId, readingFixture.glass.cardId);
+    assert.equal(readingFixture.at, "2026-01-15T18:00:00.000Z");
     clearFaceUpReading();
     bindReadingAccount("reader-a");
     rememberReadingContext("reader-a", true);
     rememberReadingContext("reader-b", false);
     const before = JSON.stringify(peekFaceUp());
     publishFaceUpReading({
-      spread: "Two card",
-      readingId: "reading-a",
+      spread: readingFixture.spread.name,
+      question: readingFixture.spread.question,
+      readingId: readingFixture.spread.id,
       faces: [
-        face({ position: "Center", cardKey: "4:9", deckKey: "4", deckName: "Velomere", name: "The Moon", orientation: "reversed", revealSequence: 1 }),
-        face({ position: "Past", cardKey: "4:9", deckKey: "4", deckName: "Velomere", name: "The Moon", orientation: "upright", revealSequence: 2 }),
-        face({ position: "Hidden", cardKey: "4:3", deckKey: "4", name: "Hidden", orientation: "upright", revealSequence: 3, visible: false }),
-        face({ position: "Staged", cardKey: "4:1", deckKey: "4", name: "Staged", orientation: "upright", revealSequence: 4, committed: false }),
+        face({ position: readingFixture.spread.positions[0].name, cardKey: `${readingFixture.paper.deckId}:${readingFixture.paper.cardId}`, deckKey: readingFixture.paper.deckId, deckName: readingFixture.paper.deckName, name: readingFixture.paper.name, orientation: "reversed", revealSequence: 1 }),
+        face({ position: readingFixture.spread.positions[1].name, cardKey: `${readingFixture.paper.deckId}:${readingFixture.paper.cardId}`, deckKey: readingFixture.paper.deckId, deckName: readingFixture.paper.deckName, name: readingFixture.paper.name, orientation: "upright", revealSequence: 2 }),
+        face({ position: "Hidden", cardKey: `${readingFixture.hidden.deckId}:${readingFixture.hidden.cardId}`, deckKey: readingFixture.hidden.deckId, name: readingFixture.hidden.name, orientation: "upright", revealSequence: 3, visible: false }),
+        face({ position: "Staged", cardKey: `${readingFixture.staged.deckId}:${readingFixture.staged.cardId}`, deckKey: readingFixture.staged.deckId, name: readingFixture.staged.name, orientation: "upright", revealSequence: 4, committed: false }),
       ],
     });
     const shared = captureLiveReading("reader-a", "session-a", "talk-a", 1);
     assert.ok(shared);
     assert.equal(shared?.scope.accountId, "reader-a");
     assert.equal(shared?.scope.conversationId, "talk-a");
-    assert.equal(shared?.scope.readingId, "reading-a");
+    assert.equal(shared?.scope.readingId, readingFixture.spread.id);
     assert.equal(shared?.snapshot.revealed.length, 2);
     assert.equal(shared?.snapshot.revealed[0]?.orientation, "reversed");
     assert.equal(shared?.snapshot.revealed[1]?.orientation, "upright");
     const readingText = formatReadingData(projectReading(shared?.snapshot, shared!.scope, { ai: true, reading: true }));
-    assert.match(readingText, /Center: The Moon/);
-    assert.match(readingText, /Past: The Moon/);
+    assert.match(readingText, /Near: Harbor/);
+    assert.match(readingText, /Far: Harbor/);
     assert.match(readingText, /another deck is not this position/);
-    assert.equal(readingText.includes("Hidden"), false);
-    assert.equal(readingText.includes("Staged"), false);
-    assert.equal(readingText.includes("Other"), false);
+    assert.equal(readingText.includes(readingFixture.hidden.name), false);
+    assert.equal(readingText.includes(readingFixture.staged.name), false);
+    assert.equal(readingText.includes(readingFixture.glass.deckName), false);
     const consented = prepareSolaceOutbound({
       ai: true,
       lookup: true,
@@ -107,10 +110,13 @@ test("a reference label does not claim a table position, and consented lookup fo
     });
     assert.deepEqual(consented?.reference, {
       show: true,
-      focus: [{ deckId: "4", cardId: "9" }, { deckId: "4", cardId: "9" }],
+      focus: [
+        { deckId: readingFixture.paper.deckId, cardId: readingFixture.paper.cardId },
+        { deckId: readingFixture.paper.deckId, cardId: readingFixture.paper.cardId },
+      ],
     });
-    assert.equal(JSON.stringify(consented).includes("4:3"), false);
-    assert.equal(JSON.stringify(consented).includes("4:1"), false);
+    assert.equal(JSON.stringify(consented).includes(`${readingFixture.hidden.deckId}:${readingFixture.hidden.cardId}`), false);
+    assert.equal(JSON.stringify(consented).includes(`${readingFixture.staged.deckId}:${readingFixture.staged.cardId}`), false);
     const lookedUp = selectReferenceCards({
       accountId: "reader-a",
       cards: LIBRARY,
@@ -118,8 +124,8 @@ test("a reference label does not claim a table position, and consented lookup fo
       message: "What about this card?",
     });
     assert.equal(lookedUp.cards.length, 1);
-    assert.equal(lookedUp.cards[0]?.deckId, "4");
-    assert.equal(lookedUp.cards[0]?.cardId, "9");
+    assert.equal(lookedUp.cards[0]?.deckId, readingFixture.paper.deckId);
+    assert.equal(lookedUp.cards[0]?.cardId, readingFixture.paper.cardId);
     const unnamed = selectReferenceCards({ accountId: "reader-a", cards: LIBRARY, message: "What about this card?" });
     assert.equal(unnamed.cards.length, 0);
     const otherTalk = captureLiveReading("reader-a", "session-a", "talk-b", 1);
@@ -128,20 +134,19 @@ test("a reference label does not claim a table position, and consented lookup fo
     const named = selectReferenceCards({
       accountId: "reader-a",
       cards: LIBRARY,
-      message: "What does the Eight of Disks from my Other deck say?",
+      message: 'What does "Wick" from my Glass Kit deck say?',
     });
     assert.equal(named.cards.length, 0);
-    const moonNamed = selectReferenceCards({
+    const harborNamed = selectReferenceCards({
       accountId: "reader-a",
-      cards: [
-        { deckId: "4", cardId: "9", deckName: "Velomere", name: "Eight of Disks" },
-        { deckId: "8", cardId: "9", deckName: "Other", name: "Eight of Disks" },
-      ],
-      message: "What does the Eight of Disks from my Other deck say?",
+      cards: LIBRARY,
+      message: 'What does "Harbor" from my Glass Kit deck say?',
     });
-    assert.equal(moonNamed.cards.length, 1);
-    assert.equal(moonNamed.cards[0]?.deckId, "8");
-    const prompt = evidencePrompt({ cards: moonNamed.cards.map((card, index) => ({ ...card, evidenceId: `c${index + 1}` })), journals: [] });
+    assert.equal(harborNamed.cards.length, 1);
+    assert.equal(harborNamed.cards[0]?.deckId, readingFixture.glass.deckId);
+    assert.equal(harborNamed.cards[0]?.cardId, readingFixture.glass.cardId);
+    assert.notEqual(harborNamed.cards[0]?.cardId, readingFixture.paper.cardId);
+    const prompt = evidencePrompt({ cards: harborNamed.cards.map((card, index) => ({ ...card, evidenceId: `c${index + 1}` })), journals: [] });
     assert.match(prompt, /not positions in the spread/);
     assert.equal(projectReading(shared?.snapshot, shared!.scope, { ai: true, reading: false }), null);
 
@@ -157,7 +162,8 @@ test("a reference label does not claim a table position, and consented lookup fo
       reading: quiet,
     });
     assert.deepEqual(withheld?.reference, { show: true, focus: [] });
-    assert.equal(JSON.stringify(withheld).includes("4:9"), false);
+    assert.equal(JSON.stringify(withheld).includes(`${readingFixture.paper.deckId}:${readingFixture.paper.cardId}`), false);
+    assert.equal(JSON.stringify(withheld).includes(`${readingFixture.glass.deckId}:${readingFixture.glass.cardId}`), false);
     const stranger = captureLiveReading("reader-b", "session-b", "talk-b", 1);
     assert.equal(stranger, null);
 
@@ -170,12 +176,12 @@ test("a reference label does not claim a table position, and consented lookup fo
     publishFaceUpReading({
       spread: "One card",
       readingId: "reading-b",
-      faces: [face({ position: "Center", cardKey: "4:2", deckKey: "4", name: "The Star", orientation: "upright" })],
+      faces: [face({ position: "Center", cardKey: `${readingFixture.later.deckId}:${readingFixture.later.cardId}`, deckKey: readingFixture.later.deckId, name: readingFixture.later.name, orientation: "upright" })],
     });
     const next = captureLiveReading("reader-a", "session-a", "talk-a", 3);
     assert.equal(next?.scope.readingId, "reading-b");
     assert.equal(next?.snapshot.revealed.length, 1);
-    assert.equal(next?.snapshot.revealed[0]?.cardKey, "4:2");
+    assert.equal(next?.snapshot.revealed[0]?.cardKey, `${readingFixture.later.deckId}:${readingFixture.later.cardId}`);
     const moved = prepareSolaceOutbound({
       ai: true,
       lookup: true,
@@ -184,9 +190,9 @@ test("a reference label does not claim a table position, and consented lookup fo
       revealed: revealedOf(next),
       reading: next,
     });
-    assert.deepEqual(moved?.reference?.focus, [{ deckId: "4", cardId: "2" }]);
-    assert.equal(JSON.stringify(moved).includes("4:9"), false);
-    assert.equal(JSON.stringify(peekFaceUp()).includes("Hidden"), false);
+    assert.deepEqual(moved?.reference?.focus, [{ deckId: readingFixture.later.deckId, cardId: readingFixture.later.cardId }]);
+    assert.equal(JSON.stringify(moved).includes(`${readingFixture.paper.deckId}:${readingFixture.paper.cardId}`), false);
+    assert.equal(JSON.stringify(peekFaceUp()).includes(readingFixture.hidden.name), false);
     assert.notEqual(JSON.stringify(peekFaceUp()), before);
     assert.equal(calls, 0);
   });

@@ -21,6 +21,7 @@ import {
 } from "../physical-deck/runtime.ts";
 import type { SpreadSnapshot } from "../physical-deck/spread-record.ts";
 import { captureLiveReading, clearFaceUpReading, peekFaceUp, publishFaceUpReading } from "./reading-surface.ts";
+import { readingFixture, readingFixtureReference } from "./reading-fixture.ts";
 import { acceptClientReference, describeReferenceSource, explicitAmbiguityReply, type AcceptedReference } from "./reference-card.ts";
 import {
   bindReferenceAccount,
@@ -124,12 +125,12 @@ function offer(replyKey: string): AcceptedReference & { accountId: string; conve
     accountId: OWNER,
     conversationId: "talk-16",
     replyKey,
-    deckId: "72",
-    cardId: "7",
-    deckName: "Glass Test",
-    cardName: "Dawn",
-    grounding: "provided",
-    sources: [{ kind: "card", role: "provided", deckId: "72", cardId: "7", deckName: "Glass Test", cardName: "Dawn" }],
+    deckId: readingFixtureReference.deckId,
+    cardId: readingFixtureReference.cardId,
+    deckName: readingFixtureReference.deckName,
+    cardName: readingFixtureReference.cardName,
+    grounding: readingFixtureReference.grounding,
+    sources: [{ kind: "card", role: "provided", deckId: readingFixtureReference.deckId, cardId: readingFixtureReference.cardId, deckName: readingFixtureReference.deckName, cardName: readingFixtureReference.cardName }],
   };
 }
 
@@ -256,8 +257,8 @@ test("opening, closing, dismissing, and reopening a reference leaves the partial
   const projected = captureLiveReading(OWNER, laid.sessionId, "talk-16", 1);
   assert.ok(projected);
   assert.equal(projected.snapshot.revealed.length, 1);
-  assert.equal(JSON.stringify(projected).includes("72:7"), false);
-  assert.equal(JSON.stringify(projected).includes("Dawn"), false);
+  assert.equal(JSON.stringify(projected).includes(`${readingFixtureReference.deckId}:${readingFixtureReference.cardId}`), false);
+  assert.equal(JSON.stringify(projected).includes(readingFixtureReference.cardName), false);
 
   const beforePhysical = physicalRecord();
   const beforeSession = JSON.stringify(useSpreads.getState().session);
@@ -294,7 +295,8 @@ test("opening, closing, dismissing, and reopening a reference leaves the partial
     ask: "More than one installed card matches this title. None was chosen. Which card do you mean?",
   });
   assert.equal(uncertain?.reference, null);
-  assert.equal(uncertain?.text.includes("card 7"), false);
+  assert.equal(uncertain?.text.includes(readingFixture.paper.cardId), false);
+  assert.equal(uncertain?.text.includes(readingFixture.glass.cardId), false);
   assert.equal(acceptClientReference(null), null);
   assert.equal(acceptClientReference({ text: uncertain?.text, reference: null }), null);
   assert.equal(peekReference().shown, null);
@@ -305,33 +307,35 @@ test("opening, closing, dismissing, and reopening a reference leaves the partial
   assert.equal(offerReference(offer("reply-1")), "shown");
   const shown = describeReferenceSource({
     status: "exact",
-    match: { deckId: "72", cardId: "7", deckName: "Glass Test", cardName: "Dawn" },
+    match: { deckId: readingFixture.glass.deckId, cardId: readingFixture.glass.cardId, deckName: readingFixture.glass.deckName, cardName: readingFixture.glass.name },
     learnUrl: null,
   });
-  assert.equal(shown.deckId, "72");
-  assert.equal(shown.cardId, "7");
+  assert.equal(shown.deckId, readingFixture.glass.deckId);
+  assert.equal(shown.cardId, readingFixture.glass.cardId);
   assert.equal(shown.verification, "unverified");
   assert.equal(shown.edition, null);
   assert.equal(shown.page, null);
-  assert.match(shown.summary, /Deck 72/);
-  assert.match(shown.summary, /card 7/);
+  assert.match(shown.summary, new RegExp(`Deck ${readingFixture.glass.deckId}`));
+  assert.match(shown.summary, new RegExp(`card ${readingFixture.glass.cardId}`));
   assert.equal(shown.summary.includes("101"), false);
   const ambiguous = describeReferenceSource({
     status: "ambiguous",
     matches: [
-      { deckId: "72", cardId: "7", deckName: "Glass Test", cardName: "Dawn" },
-      { deckId: "73", cardId: "7", deckName: "Copper Test", cardName: "Dawn" },
+      { deckId: readingFixture.paper.deckId, cardId: readingFixture.paper.cardId, deckName: readingFixture.paper.deckName, cardName: readingFixture.paper.name },
+      { deckId: readingFixture.glass.deckId, cardId: readingFixture.glass.cardId, deckName: readingFixture.glass.deckName, cardName: readingFixture.glass.name },
     ],
     learnUrl: "https://example.invalid/should-not-attach",
   });
   assert.equal(ambiguous.deckId, null);
   assert.equal(ambiguous.link, null);
   assert.match(ambiguous.summary, /None was chosen/);
+  assert.match(ambiguous.summary, new RegExp(`card ${readingFixture.paper.cardId}`));
+  assert.match(ambiguous.summary, new RegExp(`card ${readingFixture.glass.cardId}`));
   openReferenceDetail();
   assert.equal(peekReference().detail, true);
   closeReferenceDetail();
   assert.equal(peekReference().detail, false);
-  assert.equal(peekReference().shown?.cardId, "7");
+  assert.equal(peekReference().shown?.cardId, readingFixture.glass.cardId);
   openReferenceDetail();
   closeReferenceDetail();
   dismissReference();
