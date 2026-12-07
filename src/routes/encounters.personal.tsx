@@ -5,6 +5,8 @@ import { useRouterState } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
 import { ArtPreferences } from "@/components/art-preferences";
 import { ArtZoom } from "@/components/art-zoom";
+import { GeometryControl } from "@/components/geometry-control";
+import { geometryView } from "@/lib/cards/geometry-view";
 import { DeckSuits } from "@/components/deck-suits";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,6 +27,7 @@ type PersonalCard = {
   reversed: string;
   imageUrl: string | null;
   geometryUrl?: string | null;
+  artRole?: string | null;
 };
 
 function PersonalVelomerePage() {
@@ -34,7 +37,18 @@ function PersonalVelomerePage() {
   const cards = (deck.data?.cards ?? []) as PersonalCard[];
   const [preview, setPreview] = useState<PersonalCard | null>(null);
   const [geometry, setGeometry] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(false);
+  const view = preview
+    ? geometryView({
+        cardImage: preview.imageUrl,
+        geometryUrl: preview.geometryUrl,
+        artRole: preview.artRole,
+        showing: geometry ? "geometry" : "artwork",
+        failed,
+      })
+    : null;
+  const face = !preview || !view ? null : view.source === "geometry" ? view.geometrySrc : view.source === "none" ? null : preview.imageUrl;
   return (
     <AppShell>
       <h1 className="font-display text-4xl">Velomere</h1>
@@ -62,6 +76,7 @@ function PersonalVelomerePage() {
             onSuitOrder={() => undefined}
             onPreview={(card) => {
               setGeometry(false);
+              setFailed(false);
               setZoom(false);
               setPreview(card as PersonalCard);
             }}
@@ -77,11 +92,15 @@ function PersonalVelomerePage() {
               <DialogHeader>
                 <DialogTitle>{preview.name}</DialogTitle>
               </DialogHeader>
-              {preview.imageUrl || (geometry && preview.geometryUrl) ? (
+              {face ? (
                 <img
-                  src={geometry && preview.geometryUrl ? preview.geometryUrl : preview.imageUrl || ""}
+                  src={face}
                   alt=""
+                  data-geometry-source={view?.source}
                   className="mx-auto w-full max-w-xs rounded-xl"
+                  onError={() => {
+                    if (view?.source === "geometry") setFailed(true);
+                  }}
                 />
               ) : null}
               <p className="text-xs text-subtle">{[preview.suit, preview.rank].filter(Boolean).join(" · ")}</p>
@@ -89,10 +108,14 @@ function PersonalVelomerePage() {
               {preview.upright ? <p className="text-sm"><span className="text-subtle">Upright. </span>{preview.upright}</p> : null}
               {preview.reversed ? <p className="text-sm"><span className="text-subtle">Shadow. </span>{preview.reversed}</p> : null}
               <div className="flex flex-wrap gap-2">
-                {preview.geometryUrl ? (
-                  <Button type="button" variant="secondary" onClick={() => setGeometry((open) => !open)}>
-                    {geometry ? "Return to Artwork" : "Show Original Geometry"}
-                  </Button>
+                {view ? (
+                  <GeometryControl
+                    view={view}
+                    onToggle={() => {
+                      setFailed(false);
+                      setGeometry((open) => !open);
+                    }}
+                  />
                 ) : null}
                 {preview.imageUrl ? (
                   <Button type="button" variant="secondary" onClick={() => setZoom(true)}>Fullscreen</Button>
@@ -109,11 +132,18 @@ function PersonalVelomerePage() {
             suit: preview.suit || "Velomere",
             rank: preview.rank || "",
             keywords: preview.keywords,
-            imageUrl: geometry && preview.geometryUrl ? preview.geometryUrl : preview.imageUrl,
+            imageUrl: preview.imageUrl,
             imageScale: 100,
             imageX: 0,
             imageY: 0,
             imageRadius: 2,
+          }}
+          geometryUrl={preview.geometryUrl}
+          artRole={preview.artRole}
+          showingGeometry={geometry}
+          onShowingGeometry={(next) => {
+            setFailed(false);
+            setGeometry(next);
           }}
           orientation="upright"
           onClose={() => setZoom(false)}

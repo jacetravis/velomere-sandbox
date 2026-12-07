@@ -4,6 +4,8 @@ import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { TarotCardFace, VelomereBorder, cardImageSrc, placedArtStyle } from "@/components/tarot-card";
+import { GeometryControl } from "@/components/geometry-control";
+import { geometryView } from "@/lib/cards/geometry-view";
 import type { Card } from "@/lib/cards/types";
 import type { Orientation } from "@/lib/journal/store";
 
@@ -18,16 +20,27 @@ export function ArtZoom({
   angle = 0,
   onClose,
   onStep,
+  geometryUrl = null,
+  artRole = null,
+  showingGeometry = false,
+  onShowingGeometry,
 }: {
   card: ZoomCard;
   orientation: Orientation;
   angle?: number;
   onClose: () => void;
   onStep?: (delta: number) => boolean;
+  geometryUrl?: string | null;
+  artRole?: string | null;
+  showingGeometry?: boolean;
+  onShowingGeometry?: (showing: boolean) => void;
 }) {
   const [zoom, setZoom] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [ratio, setRatio] = useState(2 / 3);
+  const [failed, setFailed] = useState(false);
+  const [localShowing, setLocalShowing] = useState(false);
+  const showing = onShowingGeometry ? showingGeometry : localShowing;
   const cardRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number; t: number; onCard: boolean } | null>(null);
   const closing = useRef(false);
@@ -38,7 +51,21 @@ export function ArtZoom({
   };
   useEffect(() => {
     setPan({ x: 0, y: 0 });
-  }, [card.imageUrl, card.name]);
+    setFailed(false);
+  }, [card.imageUrl, card.name, geometryUrl, showing]);
+  useEffect(() => {
+    return () => {
+      document.querySelector<HTMLElement>("[data-geometry-return]")?.focus();
+    };
+  }, []);
+  const view = geometryView({
+    cardImage: card.imageUrl,
+    geometryUrl,
+    artRole,
+    showing: showing ? "geometry" : "artwork",
+    failed,
+  });
+  const face = view.source === "geometry" ? view.geometrySrc : view.source === "card" ? card.imageUrl : null;
   if (typeof document === "undefined") return null;
   return createPortal(
     <DismissableLayerBranch
@@ -121,35 +148,52 @@ export function ArtZoom({
             transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) rotate(${angle}deg) scale(${zoom / 100})`,
           }}
         >
-          {card.imageUrl ? (
+          {face ? (
             <div className="relative h-full w-full">
               <img
-                src={cardImageSrc(card.imageUrl)}
+                src={cardImageSrc(face)}
                 alt=""
                 draggable={false}
+                data-geometry-source={view.source}
                 className="h-full w-full object-contain"
+                onError={() => {
+                  if (view.source === "geometry") setFailed(true);
+                }}
                 onLoad={(event) => {
                   const image = event.currentTarget;
                   if (image.naturalWidth > 0 && image.naturalHeight > 0) {
                     setRatio(image.naturalWidth / image.naturalHeight);
                   }
                 }}
-                style={{
-                  ...placedArtStyle(card.imageScale ?? 100, card.imageX ?? 0, card.imageY ?? 0, card.imageScaleX),
-                  transform: [
-                    placedArtStyle(card.imageScale ?? 100, card.imageX ?? 0, card.imageY ?? 0, card.imageScaleX).transform,
-                    orientation === "reversed" ? "rotate(180deg)" : "",
-                  ].filter(Boolean).join(" ") || undefined,
-                }}
+                style={
+                  view.source === "geometry"
+                    ? { transform: orientation === "reversed" ? "rotate(180deg)" : undefined }
+                    : {
+                        ...placedArtStyle(card.imageScale ?? 100, card.imageX ?? 0, card.imageY ?? 0, card.imageScaleX),
+                        transform: [
+                          placedArtStyle(card.imageScale ?? 100, card.imageX ?? 0, card.imageY ?? 0, card.imageScaleX).transform,
+                          orientation === "reversed" ? "rotate(180deg)" : "",
+                        ].filter(Boolean).join(" ") || undefined,
+                      }
+                }
               />
-              <VelomereBorder src={card.imageUrl} suit={card.suit} className={orientation === "reversed" ? "rotate-180" : undefined} />
+              <VelomereBorder src={face} suit={card.suit} className={orientation === "reversed" ? "rotate-180" : undefined} />
             </div>
-          ) : (
+          ) : view.source === "none" ? null : (
             <TarotCardFace card={card} orientation={orientation} />
           )}
         </div>
       </div>
-      <label className="relative z-20 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="relative z-20 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <GeometryControl
+          view={view}
+          tone="paper"
+          onToggle={() => {
+            if (onShowingGeometry) onShowingGeometry(!showingGeometry);
+            else setLocalShowing((value) => !value);
+          }}
+        />
+        <label>
         <span className="mb-2 flex items-baseline justify-between text-xs tracking-[0.16em] text-[#f7f3ea]/70 uppercase">
           Zoom
           <span className="font-display text-sm tracking-normal text-[#f7f3ea] tabular-nums">{zoom}</span>
@@ -163,7 +207,8 @@ export function ArtZoom({
           onChange={(event) => setZoom(Number(event.target.value))}
           className="edge-range w-full"
         />
-      </label>
+        </label>
+      </div>
     </DismissableLayerBranch>,
     document.body,
   );

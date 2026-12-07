@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { WhenAi } from "@/components/entry-links";
 import { ArtZoom } from "@/components/art-zoom";
+import { GeometryControl } from "@/components/geometry-control";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +19,7 @@ import { EncounterDeck, REVEAL_BEAT_MS, type SeatBox } from "@/components/encoun
 import { ExplainSymbols } from "@/components/explain-symbols";
 import { PairedReveal, SingleReveal, WaitingBacks } from "@/components/encounter-reveal";
 import { shuffleCards } from "@/lib/cards/order";
+import { geometryView } from "@/lib/cards/geometry-view";
 import { askReset, confirmReset, dismissReset, finishReset, idleResetGate, resetScope } from "@/lib/clear-reading";
 import {
   acceptEncounterCut,
@@ -761,6 +763,8 @@ export function EncounterTable() {
             imageRadius: 2,
           }}
           orientation={zoom.orientationRecorded && zoom.orientation === "reversed" ? "reversed" : "upright"}
+          geometryUrl={zoom.geometryUrl}
+          artRole={zoom.artRole}
           onClose={() => setZoom(null)}
         />
       ) : null}
@@ -770,20 +774,40 @@ export function EncounterTable() {
 
 function CardDetail({ card, session }: { card: Face; session: SessionView | null }) {
   const [geometry, setGeometry] = useState(false);
-  const src = geometry && card.geometryUrl ? card.geometryUrl : card.imageUrl;
+  const [failed, setFailed] = useState(false);
+  const view = geometryView({
+    cardImage: card.imageUrl,
+    geometryUrl: card.geometryUrl,
+    artRole: card.artRole,
+    showing: geometry ? "geometry" : "artwork",
+    failed,
+  });
+  const src = view.source === "geometry" ? view.geometrySrc : view.source === "none" ? null : card.imageUrl;
   return (
     <>
       <DialogHeader>
         <DialogTitle>{card.name}</DialogTitle>
       </DialogHeader>
-      {src ? <img src={src} alt="" className="mx-auto w-full max-w-xs rounded-xl" /> : null}
-      {card.geometryUrl ? (
-        <Button type="button" variant="secondary" className="min-h-11" onClick={() => setGeometry((open) => !open)}>
-          {geometry ? "Return to Artwork" : "Show Original Geometry"}
-        </Button>
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          data-geometry-source={view.source}
+          className="mx-auto w-full max-w-xs rounded-xl"
+          onError={() => {
+            if (view.source === "geometry") setFailed(true);
+          }}
+        />
       ) : null}
+      <GeometryControl
+        view={view}
+        onToggle={() => {
+          setFailed(false);
+          setGeometry((open) => !open);
+        }}
+      />
       <ExplainSymbols encounterCardId={card.id} />
-      {geometry ? <p className="text-xs text-subtle">About this geometry. Joins {card.joins ?? "—"}. Scene {card.sceneHash?.slice(0, 16)}.</p> : null}
+      {geometry && view.source !== "none" ? <p className="text-xs text-subtle">About this geometry. Joins {card.joins ?? "—"}. Scene {card.sceneHash?.slice(0, 16)}.</p> : null}
       <p className="text-xs text-subtle">{card.kind === "emergent" ? "Encounter result" : "Original Velomere source"}{card.suit ? ` · ${card.suit}` : ""}{card.rank ? ` · ${card.rank}` : ""}</p>
       <p className="text-sm">{card.core}</p>
       <p className="text-sm"><span className="text-subtle">Upright. </span>{card.upright}</p>

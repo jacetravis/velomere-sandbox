@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { FreedomControl } from "@/components/art-preferences";
 import { CompanionProgress } from "@/components/companion-progress";
+import { GeometryControl } from "@/components/geometry-control";
+import { geometryView } from "@/lib/cards/geometry-view";
 import { ExplainSymbols } from "@/components/explain-symbols";
 import { Button } from "@/components/ui/button";
 import {
@@ -353,7 +355,15 @@ function GeometryCard({
   const stylized = card.artRole === "companion" || card.artRole === "legacy";
   const [expanded, setExpanded] = useState(!stylized);
   const [geometry, setGeometry] = useState(false);
-  const face = geometry && card.geometryUrl ? card.geometryUrl : card.imageUrl;
+  const [failed, setFailed] = useState(false);
+  const view = geometryView({
+    cardImage: card.imageUrl,
+    geometryUrl: card.geometryUrl,
+    artRole: card.artRole,
+    showing: geometry ? "geometry" : "artwork",
+    failed,
+  });
+  const face = view.source === "geometry" ? view.geometrySrc : view.source === "none" ? null : card.imageUrl;
   const others = collections.filter((item) => item.id !== collectionId && !("landing" in item && item.landing));
   const busy = copy.isPending || move.isPending;
   return (
@@ -376,12 +386,24 @@ function GeometryCard({
       </div>
       {expanded ? (
         <>
-      {face ? <img src={face} alt="" className="mt-3 w-full max-w-xs rounded-xl" /> : null}
-      {card.geometryUrl ? (
-        <Button type="button" variant="secondary" className="mt-3 min-h-11" onClick={() => setGeometry((open) => !open)}>
-          {geometry ? "Return to Artwork" : "Show Original Geometry"}
-        </Button>
+      {face ? (
+        <img
+          src={face}
+          alt=""
+          data-geometry-source={view.source}
+          className="mt-3 w-full max-w-xs rounded-xl"
+          onError={() => {
+            if (view.source === "geometry") setFailed(true);
+          }}
+        />
       ) : null}
+      <GeometryControl
+        view={view}
+        onToggle={() => {
+          setFailed(false);
+          setGeometry((open) => !open);
+        }}
+      />
       {geometry ? <p className="mt-2 text-xs text-subtle">About this geometry. Joins {card.joins ?? "—"}. Scene {card.sceneHash.slice(0, 16)}.</p> : null}
       <div className="mt-3">
         <ExplainSymbols membershipId={card.membershipId} />

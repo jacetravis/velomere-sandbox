@@ -1,50 +1,52 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { GeometryControl } from "@/components/geometry-control";
+import { geometryView } from "@/lib/cards/geometry-view";
 import { readEncounterGeometry } from "@/lib/encounters/server";
-import { ExplainSymbols } from "@/components/explain-symbols";
 
 export function DeckGeometryButton({
   cardId,
-  onGeometry,
+  cardImage,
+  showing,
+  failed,
+  onShowing,
+  onMeta,
 }: {
   cardId: number;
-  onGeometry: (url: string | null) => void;
+  cardImage?: string | null;
+  showing: boolean;
+  failed: boolean;
+  onShowing: (showing: boolean) => void;
+  onMeta: (meta: { url: string | null; role: string | null } | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const metaRef = useRef(onMeta);
+  const showingRef = useRef(onShowing);
+  metaRef.current = onMeta;
+  showingRef.current = onShowing;
   const query = useQuery({
     queryKey: ["encounter-geometry", cardId],
     queryFn: () => readEncounterGeometry({ data: { cardId } }),
     enabled: Number.isInteger(cardId) && cardId > 0,
   });
   useEffect(() => {
-    setOpen(false);
-    onGeometry(null);
+    showingRef.current(false);
   }, [cardId]);
-  const geo = query.data;
-  if (!geo?.available || !geo.geometryUrl) return null;
-  return (
-    <div className="grid justify-items-center gap-1">
-      <button
-        type="button"
-        className="min-h-11 px-3 text-sm underline"
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          onGeometry(next ? geo.geometryUrl : null);
-        }}
-      >
-        {open ? "Return to Artwork" : "Show Original Geometry"}
-      </button>
-      {open ? (
-        <p className="max-w-sm text-center text-xs text-subtle">
-          About this geometry. Scene {String(geo.sceneHash || "").slice(0, 16)}. Joins {geo.joins ?? "—"}. This score stays after companion artwork is saved.
-        </p>
-      ) : (
-        <p className="text-xs text-subtle">{geo.artLabel}</p>
-      )}
-      <ExplainSymbols deckCardId={cardId} />
-    </div>
-  );
+  useEffect(() => {
+    const geo = query.data;
+    if (!geo?.artRole && !geo?.geometryUrl) {
+      metaRef.current(null);
+      return;
+    }
+    metaRef.current({ url: geo.geometryUrl ?? null, role: geo.artRole ?? null });
+  }, [query.data]);
+  const view = geometryView({
+    cardImage,
+    geometryUrl: query.data?.geometryUrl,
+    artRole: query.data?.artRole,
+    showing: showing ? "geometry" : "artwork",
+    failed,
+  });
+  return <GeometryControl view={view} restoreFocus onToggle={() => onShowing(!showing)} />;
 }
