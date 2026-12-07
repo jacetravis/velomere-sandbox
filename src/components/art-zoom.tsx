@@ -4,6 +4,7 @@ import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { TarotCardFace, VelomereBorder, cardImageSrc, placedArtStyle } from "@/components/tarot-card";
+import { ArtworkSourceNote } from "@/components/artwork-source-note";
 import { GeometryControl } from "@/components/geometry-control";
 import { geometryView } from "@/lib/cards/geometry-view";
 import type { Card } from "@/lib/cards/types";
@@ -22,6 +23,7 @@ export function ArtZoom({
   onStep,
   geometryUrl = null,
   artRole = null,
+  cardId = null,
   showingGeometry = false,
   onShowingGeometry,
   returnFocusRef,
@@ -33,6 +35,7 @@ export function ArtZoom({
   onStep?: (delta: number) => boolean;
   geometryUrl?: string | null;
   artRole?: string | null;
+  cardId?: string | number | null;
   showingGeometry?: boolean;
   onShowingGeometry?: (showing: boolean) => void;
   returnFocusRef?: { current: HTMLElement | null };
@@ -187,6 +190,15 @@ export function ArtZoom({
         </div>
       </div>
       <div className="relative z-20 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <ArtworkSourceNote
+          cardId={cardId}
+          artRole={artRole}
+          cardImage={card.imageUrl}
+          geometryUrl={geometryUrl}
+          showing={showing ? "geometry" : "artwork"}
+          failed={failed}
+          className="mb-3 text-[#f7f3ea]"
+        />
         <GeometryControl
           view={view}
           tone="paper"

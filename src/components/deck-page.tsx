@@ -13,6 +13,7 @@ import { DeckGeometryDetails, useDeckCardGeometry } from "@/components/deck-geom
 import { DeckSuits, cardSequence } from "@/components/deck-suits";
 import { ChatWithSolace, ConsentLine } from "@/components/entry-links";
 import { FilePicker } from "@/components/file-picker";
+import { ArtworkSourceNote } from "@/components/artwork-source-note";
 import { CardMeaningBlocks, SourceProvenanceNote } from "@/components/card-detail-text";
 import { TarotCardFace, VelomereBorder, cardImageSrc, placedArtStyle } from "@/components/tarot-card";
 import { Button, SaveButton } from "@/components/ui/button";
@@ -1504,6 +1505,15 @@ export function DeckPage({ deckId, focusCardId }: any) {
                 onToggle={() => deckGeometry.setShowing(!deckGeometry.showing)}
               />
             ) : null}
+            <ArtworkSourceNote
+              cardId={previewCard.id}
+              artRole={deckGeometry.bound?.artRole ?? null}
+              cardImage={typeof previewCard.imageUrl === "string" ? previewCard.imageUrl : null}
+              geometryUrl={deckGeometry.bound?.geometryUrl ?? null}
+              showing={deckGeometry.showing ? "geometry" : "artwork"}
+              failed={deckGeometry.showing && deckGeometry.view.source === "none"}
+              className="text-center text-subtle"
+            />
             </>
           ) : null}
           {previewCard ? (
@@ -1636,6 +1646,7 @@ export function DeckPage({ deckId, focusCardId }: any) {
           orientation={previewFacing}
           geometryUrl={deckGeometry.bound?.geometryUrl}
           artRole={deckGeometry.bound?.artRole}
+          cardId={previewCard.id}
           showingGeometry={deckGeometry.showing}
           onShowingGeometry={(next) => deckGeometry.setShowing(next)}
           returnFocusRef={geometryReturnRef}
