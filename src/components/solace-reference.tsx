@@ -14,10 +14,9 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { isSandboxGuestId } from "@/lib/auth/sandbox-guest";
 import { listCards } from "@/lib/cards/server";
 import { useJournal } from "@/lib/journal/store";
-import { referenceCardsEnabled, readingContextEnabled, resonanceLookupEnabled } from "@/lib/solace/capabilities";
-import { referenceRoleText } from "@/lib/solace/card-source";
+import { referenceCardsEnabled, resonanceLookupEnabled } from "@/lib/solace/capabilities";
+import { REFERENCE_ROLE_TEXT } from "@/lib/solace/card-source";
 import { describeJournalCitation, describeReferenceSource, type PublicJournalSource } from "@/lib/solace/reference-card";
-import { peekFaceUp } from "@/lib/solace/reading-surface";
 import {
   bindReferenceAccount,
   bindReferenceConversation,
@@ -75,9 +74,7 @@ export function SolaceReferenceLayer() {
   const [viewing, setViewing] = useState<Offer | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const [perm, setPerm] = useState(0);
-  const [faces, setFaces] = useState(peekFaceUp);
   const accountId = user?.id ?? null;
-  const share = readingContextEnabled(accountId);
 
   useEffect(() => {
     bindReferenceAccount(accountId);
@@ -86,16 +83,9 @@ export function SolaceReferenceLayer() {
     bindReferenceConversation(conversationId || null);
   }, [conversationId]);
   useEffect(() => {
-    const bump = () => {
-      setPerm((value) => value + 1);
-      setFaces(peekFaceUp());
-    };
+    const bump = () => setPerm((value) => value + 1);
     window.addEventListener("solace-reading-context", bump);
-    window.addEventListener("solace-faces", bump);
-    return () => {
-      window.removeEventListener("solace-reading-context", bump);
-      window.removeEventListener("solace-faces", bump);
-    };
+    return () => window.removeEventListener("solace-reading-context", bump);
   }, []);
   useEffect(() => {
     if (!ai || !referenceCardsEnabled(accountId) || !resonanceLookupEnabled(accountId)) clearReference();
@@ -145,9 +135,7 @@ export function SolaceReferenceLayer() {
     setViewing(null);
     closeReferenceDetail();
   };
-  const roleText = shown
-    ? referenceRoleText({ deckId: shown.deckId, cardId: shown.cardId, share, faceUp: share ? faces.faces : [] })
-    : "";
+  const roleText = REFERENCE_ROLE_TEXT;
   const thumb = shown && !keyboard && typeof document !== "undefined"
     ? createPortal(
         <div
@@ -202,7 +190,7 @@ export function SolaceReferenceLayer() {
       <ReferenceDetail
         accountId={accountId}
         offer={viewing}
-        roleText={viewing ? referenceRoleText({ deckId: viewing.deckId, cardId: viewing.cardId, share, faceUp: share ? faces.faces : [] }) : ""}
+        roleText={REFERENCE_ROLE_TEXT}
         card={cardFor(viewing)}
         pending={cardQuery.isPending}
         onClose={close}

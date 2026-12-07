@@ -44,22 +44,19 @@ test("reference labels stay keyboard reachable and do not fetch", { timeout: 120
     const label = page.getByRole("button", { name: /Solace reference, The Moon/ });
     await label.waitFor();
     await label.focus();
-    assert.match(await label.getAttribute("aria-label") ?? "", /also face up/);
-    assert.match(await label.getAttribute("aria-label") ?? "", /reversed/);
-    assert.equal(await label.evaluate((node) => node === document.activeElement), true);
-    await page.getByRole("button", { name: "Share off" }).focus();
-    await page.keyboard.press("Enter");
-    await page.locator("[data-source-role='reference']").waitFor();
+    const sentence = "Referenced in chat. This reference does not add a position to the reading.";
+    assert.match(await label.getAttribute("aria-label") ?? "", new RegExp(sentence.replace(/[.]/g, "\\.")));
     assert.equal((await label.getAttribute("aria-label") ?? "").includes("reversed"), false);
-    assert.match(await label.getAttribute("aria-label") ?? "", /Not a position in this reading/);
-    await page.getByRole("button", { name: "Other deck" }).focus();
-    await page.keyboard.press("Enter");
     assert.equal((await label.getAttribute("aria-label") ?? "").includes("also face up"), false);
-    assert.match(await label.getAttribute("aria-label") ?? "", /deck 8 Other/);
-    await page.getByRole("button", { name: "Missing identity" }).focus();
-    await page.keyboard.press("Enter");
-    assert.match(await label.getAttribute("aria-label") ?? "", /Unclassified/);
-    assert.equal((await label.getAttribute("aria-label") ?? "").includes("reversed"), false);
+    assert.equal(await label.evaluate((node) => node === document.activeElement), true);
+    for (const name of ["Other account", "Other reading", "Share off"]) {
+      await page.getByRole("button", { name }).focus();
+      await page.keyboard.press("Enter");
+      assert.match(await label.getAttribute("aria-label") ?? "", new RegExp(sentence.replace(/[.]/g, "\\.")));
+      assert.equal((await label.getAttribute("aria-label") ?? "").includes("reversed"), false);
+    }
+    assert.equal(await page.locator("[data-which='share-off']").count(), 1);
+    assert.equal(await page.locator(".sr-only").innerText(), sentence);
     assert.deepEqual(requests, []);
     assert.equal(errors.length, 0, errors.join(" | "));
   } finally {
