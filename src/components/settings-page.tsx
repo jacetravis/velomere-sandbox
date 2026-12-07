@@ -1122,7 +1122,7 @@ function ReadingContext() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <Label htmlFor="solace-observations" className="text-sm text-fg">Quiet observations</Label>
-          <p className="mt-1 text-xs text-subtle">Off until you turn it on. At most one short local note on the table. It is not sent, spoken, or written into the chat unless you ask.</p>
+          <p className="mt-1 text-xs text-subtle">Off until you turn it on. Pausing this hides unsolicited notes without closing the conversation. A showing note goes away, and skipped notes are not replayed. It is not sent, spoken, or written into the chat unless you ask.</p>
         </div>
         <Switch
           id="solace-observations"
