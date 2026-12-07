@@ -397,34 +397,62 @@ export function DeckSuits({
   );
 }
 
+function outsideClip(node: HTMLElement) {
+  const rect = node.getBoundingClientRect();
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const clipY = style.overflowY !== "visible";
+    const clipX = style.overflowX !== "visible";
+    if (!clipY && !clipX) continue;
+    const box = parent.getBoundingClientRect();
+    const top = box.top + parent.clientTop;
+    const left = box.left + parent.clientLeft;
+    const bottom = top + parent.clientHeight;
+    const right = left + parent.clientWidth;
+    if (clipY && (rect.bottom <= top + 0.5 || rect.top >= bottom - 0.5)) return true;
+    if (clipX && (rect.right <= left + 0.5 || rect.left >= right - 0.5)) return true;
+  }
+  return false;
+}
+
 function inViewport(node: HTMLElement) {
+  if (outsideClip(node)) return false;
   const rect = node.getBoundingClientRect();
   const height = window.innerHeight || document.documentElement.clientHeight;
   const width = window.innerWidth || document.documentElement.clientWidth;
   return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < height && rect.left < width;
 }
 
+function lazyLoading() {
+  return typeof HTMLImageElement !== "undefined" && "loading" in HTMLImageElement.prototype ? "lazy" : "eager";
+}
+
 function BrowseCardImage({ id, imageUrl, style }: { id: number | string; imageUrl: string; style: CSSProperties }) {
   const host = useRef<HTMLDivElement>(null);
   const full = cardImageSrc(imageUrl);
   const [shown, setShown] = useState<string | null>(null);
+  const [fallback, setFallback] = useState(false);
   useLayoutEffect(() => {
     const node = host.current;
     if (!node) return;
     let alive = true;
+    const stop = () => {
+      alive = false;
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      setShown(null);
+      setFallback(true);
+      return stop;
+    }
+    setFallback(false);
     const reveal = () => {
       if (alive) setShown(full);
     };
     if (inViewport(node)) {
       reveal();
-      return () => {
-        alive = false;
-      };
+      return stop;
     }
     setShown(null);
-    if (typeof IntersectionObserver === "undefined") return () => {
-      alive = false;
-    };
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         reveal();
@@ -433,13 +461,17 @@ function BrowseCardImage({ id, imageUrl, style }: { id: number | string; imageUr
     }, { root: null, rootMargin: "0px", threshold: 0.01 });
     observer.observe(node);
     return () => {
-      alive = false;
+      stop();
       observer.disconnect();
     };
   }, [full]);
+  const state = shown === full ? "full" : fallback ? "fallback" : "deferred";
   return (
-    <div ref={host} className="absolute inset-0" data-browse-card={id} data-browse-state={shown === full ? "full" : "deferred"}>
+    <div ref={host} className="absolute inset-0" data-browse-card={id} data-browse-state={state}>
       {shown === full ? <img src={shown} alt="" draggable={false} className="h-full w-full object-contain" style={style} /> : null}
+      {shown !== full && fallback ? (
+        <img src={full} alt="" draggable={false} loading={lazyLoading()} className="h-full w-full object-contain" style={style} />
+      ) : null}
     </div>
   );
 }

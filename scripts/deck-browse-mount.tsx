@@ -25,21 +25,27 @@ const cards = [
 
 function Fixture() {
   const [detail, setDetail] = useState<typeof cards[number] | null>(null);
+  const clip = new URLSearchParams(window.location.search).has("clip");
+  const list = (
+    <DeckSuits
+      cards={cards}
+      customSuits={[]}
+      suitOrder={[]}
+      arrange={false}
+      locked={false}
+      focusSuit={null}
+      onCards={() => {}}
+      onSuitOrder={() => {}}
+      onPreview={setDetail}
+      onEdit={() => {}}
+      onDelete={() => {}}
+    />
+  );
   return (
     <main>
-      <DeckSuits
-        cards={cards}
-        customSuits={[]}
-        suitOrder={[]}
-        arrange={false}
-        locked={false}
-        focusSuit={null}
-        onCards={() => {}}
-        onSuitOrder={() => {}}
-        onPreview={setDetail}
-        onEdit={() => {}}
-        onDelete={() => {}}
-      />
+      {clip ? (
+        <div data-clip="true" style={{ height: 160, overflow: "auto" }}>{list}</div>
+      ) : list}
       {detail?.imageUrl ? <img data-detail={detail.id} src={cardImageSrc(detail.imageUrl)} alt="" /> : <p>No card open.</p>}
     </main>
   );
