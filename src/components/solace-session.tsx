@@ -15,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { aiDispatchAllowed, aiGeneration, onAiStopped, useAiEnabled, useSetupRequired } from "@/lib/ai/client";
+import { aiDispatchAllowed, aiGeneration, aiSnapshot, onAiStopped, useAiEnabled, useSetupRequired } from "@/lib/ai/client";
+import { isSandboxGuestId } from "@/lib/auth/sandbox-guest";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { flushAccountLibrary, useLibraryReady } from "@/lib/journal/sync";
 import { atmospherePrefs, type AtmospherePrefs } from "@/lib/solace/atmosphere";
@@ -25,6 +26,7 @@ import { BAR_STYLE_DEFAULT, borderTransparency, classifySendFailure, conversatio
 import { resolveInstrument, type InstrumentId } from "@/lib/solace/instruments";
 import { ConversationRuntime } from "@/lib/solace/runtime";
 import { DEFAULT_THEME, subscribeTheme, themeId, type ThemeId } from "@/lib/themes";
+import { answerFailureKind, describeAnswerFailure } from "@/lib/solace/answer-failure";
 import { explicitShareOnly } from "@/lib/solace/awareness";
 import { observationsEnabled, readingContextEnabled, referenceCardsEnabled, rememberReadingContext, resonanceLookupEnabled, suggestionsEnabled } from "@/lib/solace/capabilities";
 import { captureLiveReading, peekFaceUp } from "@/lib/solace/reading-surface";
@@ -671,6 +673,23 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     };
   };
 
+  const answerFailureCopy = (allowed: boolean, message?: unknown) => {
+    const snap = aiSnapshot();
+    const enabled = snap.status === "chosen" && snap.record?.state === "enabled" && snap.persist === "saved";
+    const status = snap.status === "waiting" || snap.status === "unavailable" || snap.status === "unchosen"
+      ? snap.status
+      : enabled
+        ? "enabled"
+        : "disabled";
+    return describeAnswerFailure(answerFailureKind({
+      guest: isSandboxGuestId(accountRef.current),
+      accountId: accountRef.current,
+      status,
+      allowed,
+      message,
+    }));
+  };
+
   const refreshAccess = () => Promise.race([flushAccountLibrary(), new Promise((resolve) => window.setTimeout(resolve, 1200))]);
 
   const liveDispatch = (bound: { accountId: string | null; generation: number; conversationId: string; revision: number; op: number }) => ({
@@ -721,7 +740,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     if (!note || !(state.resumed || state.vowAt)) return;
     if (!readySeat || readySeat.accountId !== accountRef.current || isPending) return;
     if (!aiDispatchAllowed() || !accountRef.current) {
-      toast("AI is turned off for this account.");
+      toast(answerFailureCopy(false));
       return;
     }
     const prepared = prepareOutgoing(state.messages, note, () => crypto.randomUUID());
@@ -800,7 +819,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
       if (outcome !== "failed") return;
       failTurn(prepared.turnId, note, bound.accountId, bound.conversationId);
       setPresenceFault(true);
-      toast(error instanceof Error ? error.message : "Couldn’t answer just now.");
+      toast(answerFailureCopy(aiDispatchAllowed(), error instanceof Error ? error.message : undefined));
     } finally {
       if (ticket.op === runtime.op) setSending(false);
     }
@@ -810,7 +829,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     if (!proposed || runtime.busy) return null;
     if (!readySeat || readySeat.accountId !== accountRef.current || isPending) return null;
     if (!aiDispatchAllowed() || !accountRef.current) {
-      toast("AI is turned off for this account.");
+      toast(answerFailureCopy(false));
       return null;
     }
     const ticket = runtime.beginSend(".", true, aiGeneration(), useSolace.getState().conversationId, true);
