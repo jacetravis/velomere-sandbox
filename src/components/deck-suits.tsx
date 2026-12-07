@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TarotCardFace, VelomereBorder, cardImageSrc, placedArtStyle } from "@/components/tarot-card";
@@ -349,7 +349,11 @@ export function DeckSuits({
                         aria-label={`Preview ${card.name}`}
                       >
                         {card.imageUrl ? (
-                          <img src={cardImageSrc(card.imageUrl)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" style={placedArtStyle(card.imageScale ?? 100, card.imageX ?? 0, card.imageY ?? 0, card.imageScaleX)} />
+                          <BrowseCardImage
+                            id={card.id}
+                            imageUrl={card.imageUrl}
+                            style={placedArtStyle(card.imageScale ?? 100, card.imageX ?? 0, card.imageY ?? 0, card.imageScaleX)}
+                          />
                         ) : (
                           <TarotCardFace card={card} />
                         )}
@@ -389,6 +393,53 @@ export function DeckSuits({
         ref={floatRef}
         className="pointer-events-none fixed top-0 left-0 z-50 flex items-center rounded-xl bg-surface px-4 text-sm text-fg opacity-0 shadow-[0_24px_40px_-18px_rgba(0,0,0,0.7)]"
       />
+    </div>
+  );
+}
+
+function inViewport(node: HTMLElement) {
+  const rect = node.getBoundingClientRect();
+  const height = window.innerHeight || document.documentElement.clientHeight;
+  const width = window.innerWidth || document.documentElement.clientWidth;
+  return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < height && rect.left < width;
+}
+
+function BrowseCardImage({ id, imageUrl, style }: { id: number | string; imageUrl: string; style: CSSProperties }) {
+  const host = useRef<HTMLDivElement>(null);
+  const full = cardImageSrc(imageUrl);
+  const [shown, setShown] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const node = host.current;
+    if (!node) return;
+    let alive = true;
+    const reveal = () => {
+      if (alive) setShown(full);
+    };
+    if (inViewport(node)) {
+      reveal();
+      return () => {
+        alive = false;
+      };
+    }
+    setShown(null);
+    if (typeof IntersectionObserver === "undefined") return () => {
+      alive = false;
+    };
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        reveal();
+        observer.disconnect();
+      }
+    }, { root: null, rootMargin: "0px", threshold: 0.01 });
+    observer.observe(node);
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
+  }, [full]);
+  return (
+    <div ref={host} className="absolute inset-0" data-browse-card={id} data-browse-state={shown === full ? "full" : "deferred"}>
+      {shown === full ? <img src={shown} alt="" draggable={false} className="h-full w-full object-contain" style={style} /> : null}
     </div>
   );
 }
