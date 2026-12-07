@@ -28,6 +28,7 @@ export type EvidenceJournal = JournalTrace & { evidenceId: string };
 export type EvidencePacket = {
   cards: EvidenceCard[];
   journals: EvidenceJournal[];
+  ask?: string;
 };
 
 export type PublicCardSource = {
@@ -145,11 +146,15 @@ function asMatch(card: OwnedCard): QualifiedMatch {
   };
 }
 
+function acceptedIdentity(card: OwnedCard) {
+  return /^\d+$/.test(card.deckId) && /^\d+$/.test(card.cardId);
+}
+
 export function resolveQualified(
   cards: OwnedCard[],
   accountId: string,
   query: { deckHint?: string | null; cardHint?: string | null },
-): { status: "exact" | "ambiguous" | "none"; card: OwnedCard | null; matches: QualifiedMatch[] } {
+): { status: "exact" | "ambiguous" | "none"; card: OwnedCard | null; matches: QualifiedMatch[]; reason?: "deck" | "card" } {
   const owned = cards.filter((card) => !card.ownerId || card.ownerId === accountId);
   const deckHint = query.deckHint?.trim() || "";
   const cardHint = query.cardHint?.trim() || "";
@@ -162,16 +167,28 @@ export function resolveQualified(
     }
     if (decks.size === 0) return { status: "none", card: null, matches: [] };
     if (decks.size > 1) {
-      const titled = owned.filter((card) => decks.has(card.deckId) && cardMatches(card.name, cardHint));
-      return { status: "ambiguous", card: null, matches: titled.map(asMatch) };
+      const titled = owned.filter((card) => decks.has(card.deckId) && cardMatches(card.name, cardHint) && acceptedIdentity(card));
+      return { status: "ambiguous", card: null, matches: titled.map(asMatch), reason: "deck" };
     }
     const deckId = [...decks.keys()][0];
     pool = owned.filter((card) => card.deckId === deckId);
   }
   const hits = pool.filter((card) => cardMatches(card.name, cardHint));
-  if (hits.length === 1) return { status: "exact", card: hits[0], matches: [asMatch(hits[0])] };
-  if (hits.length > 1) return { status: "ambiguous", card: null, matches: hits.map(asMatch) };
+  if (hits.length > 1) {
+    const listed = hits.filter(acceptedIdentity);
+    if (!listed.length) return { status: "none", card: null, matches: [] };
+    const decks = new Set(listed.map((card) => card.deckId));
+    return { status: "ambiguous", card: null, matches: listed.map(asMatch), reason: decks.size > 1 ? "deck" : "card" };
+  }
+  if (hits.length === 1 && acceptedIdentity(hits[0])) return { status: "exact", card: hits[0], matches: [asMatch(hits[0])] };
   return { status: "none", card: null, matches: [] };
+}
+
+/** Existing ask. It names no deck the reader does not already own, and it chooses nothing. */
+export function ambiguityAsk(resolved: { status?: string; reason?: "deck" | "card"; matches?: { deckId: string }[] }) {
+  if (resolved.status !== "ambiguous" && resolved.reason !== "deck" && resolved.reason !== "card") return "";
+  if (resolved.reason === "card") return "More than one installed card matches this title. None was chosen.";
+  return "More than one installed deck matches that name. Ask again with the deck's full name.";
 }
 
 const ABSENT = "Edition is not recorded. Page is not recorded. No source link is recorded.";
@@ -251,7 +268,9 @@ export function describeReferenceSource(input: {
       : shown.length === 1
         ? `The deck was not distinct, so no card was chosen. ${named(shown[0])}.${extra}`
         : "More than one deck matches. No card was chosen.";
-    return blankSource("ambiguous", "ambiguous", `${body} ${ABSENT}`, shown);
+    const decks = new Set(shown.map((item) => item.deckId));
+    const ask = shown.length === 0 || shown.length === 1 || decks.size > 1 ? "Ask again with the deck's full name." : "";
+    return blankSource("ambiguous", "ambiguous", [body, ask, ABSENT].filter(Boolean).join(" "), shown);
   }
   const exact = input.status === "exact" ? chosen ?? (pool.length === 1 ? pool[0] : null) : null;
   if (exact && input.status === "exact") {
@@ -312,12 +331,14 @@ export function selectReferenceCards(input: {
     ? { deckHint: input.proposal.deckName, cardHint: input.proposal.cardName }
     : { deckHint: mention.deckHint, cardHint: mention.cardHint };
   const resolved = resolveQualified(owned, input.accountId, query);
-  if (resolved.status === "exact" && resolved.card) {
+  if (resolved.status === "exact" && resolved.card && acceptedIdentity(resolved.card)) {
     chosen.set(`${resolved.card.deckId}:${resolved.card.cardId}`, resolved.card);
   }
+  const hinted = Boolean(input.proposal || mention.cardHint);
   return {
     cards: [...chosen.values()].slice(0, 8),
-    resolution: input.proposal || mention.cardHint ? resolved.status : ("none" as const),
+    resolution: hinted ? resolved.status : ("none" as const),
+    ask: hinted && resolved.status === "ambiguous" ? ambiguityAsk(resolved) : "",
   };
 }
 
@@ -442,6 +463,7 @@ export function evidencePrompt(packet: EvidencePacket) {
   );
   const lines = [
     "Reference evidence for this request only. These cards were mentioned, looked up, or referenced. They are not positions in the spread, even when a face-up card has the same name. Opaque ids expire when the request ends. Do not invent ids, images, links, or journal entries.",
+    packet.ask ?? "",
     ...cards,
     ...journals,
   ];

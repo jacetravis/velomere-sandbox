@@ -8,7 +8,7 @@ import { rejectForeignAccount } from "@/lib/solace/continuity";
 import { enforceJournalText, packJournalContext, parseJournalAccess, sourceFromLibrary } from "@/lib/solace/journal-context";
 import { currentFaceNote, formatReadingData, modelReadingPermissions, projectReading, readingEnvelope, shownCardNote, type ReadingPermissions, type ReadingScope, type ReadingSnapshot } from "@/lib/solace/reading-context";
 import { acceptedFocus, DOCUMENTED_CATALOG, resonanceEnvelope, retrieveResonance, type LibraryCard } from "@/lib/solace/resonance";
-import { assignEvidence, evidencePrompt, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, REFERENCE_INSTRUCTION, resolveQualified, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
+import { ambiguityAsk, assignEvidence, evidencePrompt, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, REFERENCE_INSTRUCTION, resolveQualified, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
 import { SOLACE_SYSTEM_PREFIX } from "@/lib/solace/references.mjs";
 import { requireAiEnabled } from "@/lib/ai/api";
 import { runConsented } from "@/lib/ai/dispatch";
@@ -227,9 +227,14 @@ async function referencePacketFor(
   }
   if (proposal) {
     const exact = resolveQualified(rows, userId, { deckHint: proposal.deckName, cardHint: proposal.cardName });
-    return { cards: exact.card ? [{ ...exact.card, evidenceId: "c1" }] : [], journals };
+    if (exact.status === "exact" && exact.card && /^\d+$/.test(exact.card.deckId) && /^\d+$/.test(exact.card.cardId)) {
+      return { cards: [{ ...exact.card, evidenceId: "c1" }], journals };
+    }
+    const ask = exact.status === "ambiguous" ? ambiguityAsk(exact) : "";
+    return { cards: [], journals, ...(ask ? { ask } : {}) };
   }
-  return assignEvidence(selected.cards, journals);
+  const packet = assignEvidence(selected.cards, journals);
+  return selected.ask ? { ...packet, ask: selected.ask } : packet;
 }
 
 async function installedLibrary(userId: string): Promise<LibraryCard[]> {
@@ -354,7 +359,7 @@ export const askSolace = createServerFn({ method: "POST" })
         packet = { cards: [], journals: [] };
       }
     }
-    const evidenceText = referenceOn && (packet.cards.length || packet.journals.length) ? evidencePrompt(packet) : "";
+    const evidenceText = referenceOn && (packet.cards.length || packet.journals.length || packet.ask) ? evidencePrompt(packet) : "";
     const thread = (evidence: string) => [
       { role: "system" as const, content: system },
       ...(data.context && !data.adoption ? [{ role: "system" as const, content: data.context }] : []),
