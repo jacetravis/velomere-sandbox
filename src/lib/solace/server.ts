@@ -8,7 +8,7 @@ import { rejectForeignAccount } from "@/lib/solace/continuity";
 import { enforceJournalText, packJournalContext, parseJournalAccess, sourceFromLibrary } from "@/lib/solace/journal-context";
 import { currentFaceNote, formatReadingData, modelReadingPermissions, projectReading, readingEnvelope, shownCardNote, type ReadingPermissions, type ReadingScope, type ReadingSnapshot } from "@/lib/solace/reading-context";
 import { acceptedFocus, DOCUMENTED_CATALOG, resonanceEnvelope, retrieveResonance, type LibraryCard } from "@/lib/solace/resonance";
-import { assignEvidence, evidencePrompt, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, ordinaryReferenceDecision, proposalEvidence, REFERENCE_INSTRUCTION, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
+import { assignEvidence, evidencePrompt, explicitAmbiguityReply, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, ordinaryReferenceDecision, proposalEvidence, REFERENCE_INSTRUCTION, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
 import { SOLACE_SYSTEM_PREFIX } from "@/lib/solace/references.mjs";
 import { requireAiEnabled } from "@/lib/ai/api";
 import { runConsented } from "@/lib/ai/dispatch";
@@ -354,6 +354,8 @@ export const askSolace = createServerFn({ method: "POST" })
       } catch {
         packet = { cards: [], journals: [] };
       }
+      const early = explicitAmbiguityReply(packet);
+      if (early) return { text: early.text.slice(0, 4000), reference: null };
     }
     const evidenceText = referenceOn && (packet.cards.length || packet.journals.length || packet.ask) ? evidencePrompt(packet) : "";
     const thread = (evidence: string) => [

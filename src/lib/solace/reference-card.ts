@@ -600,7 +600,7 @@ export function settleModelReply(input: {
   const enveloped = Boolean(extractEnvelope(input.raw));
   const text = parsed.text || (enveloped ? "" : input.raw.trim().slice(0, 4000));
   const ask = input.packet.ask?.trim() ?? "";
-  if (ask) return { text: clarifyAmbiguity(text, ask), reference: null, propose: null };
+  if (ask) return { text: ask, reference: null, propose: null };
   const sources: AcceptedReference["sources"] = [];
   for (const id of parsed.cited) {
     const journal = parsed.journals.get(id);
@@ -630,12 +630,23 @@ export function settleModelReply(input: {
   return { text, reference: null, propose: parsed.propose };
 }
 
-function clarifyAmbiguity(text: string, ask: string) {
-  const question = ask.trim();
-  if (!question) return text;
-  if (text.includes(question)) return text;
-  const body = text.trim();
-  return body ? `${body}\n\n${question}` : question;
+function mentionsName(text: string, name: string) {
+  const token = name.trim().toLowerCase();
+  return token.length >= 3 && text.toLowerCase().includes(token);
+}
+
+/** Model prose names a card only when it uses the proposed title or an id. Unrelated text does not. */
+function claimsPick(text: string, proposal: { deckName: string; cardName: string } | null) {
+  if (/\bcard\s+\d+\b/i.test(text) || /\b\d+\s*:\s*\d+\b/.test(text)) return true;
+  if (!proposal) return false;
+  return mentionsName(text, proposal.deckName) || mentionsName(text, proposal.cardName);
+}
+
+/** The only reply for an explicit ambiguous lookup. It is not mixed with model prose. */
+export function explicitAmbiguityReply(packet: EvidencePacket): { text: string; reference: null } | null {
+  const ask = packet.ask?.trim() ?? "";
+  if (!ask) return null;
+  return { text: ask, reference: null };
 }
 
 /**
@@ -648,15 +659,12 @@ export function ordinaryReferenceDecision(input: {
   proposalPacket?: EvidencePacket | null;
 }): { text: string; reference: AcceptedReference | null; followProposal: boolean } {
   const explicit = input.packet.ask?.trim() ?? "";
-  if (explicit) return { text: clarifyAmbiguity(input.settled.text, explicit), reference: null, followProposal: false };
+  if (explicit) return { text: explicit, reference: null, followProposal: false };
   if (input.proposalPacket) {
     const proposalAsk = input.proposalPacket.ask?.trim() ?? "";
     if (proposalAsk || input.proposalPacket.cards.length !== 1) {
-      return {
-        text: proposalAsk ? clarifyAmbiguity(input.settled.text, proposalAsk) : input.settled.text,
-        reference: null,
-        followProposal: false,
-      };
+      const picked = Boolean(proposalAsk) && claimsPick(input.settled.text, input.settled.propose);
+      return { text: picked ? proposalAsk : input.settled.text, reference: null, followProposal: false };
     }
     return { text: input.settled.text, reference: null, followProposal: Boolean(input.settled.propose) };
   }
