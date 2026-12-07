@@ -21,7 +21,7 @@ import {
 } from "../physical-deck/runtime.ts";
 import type { SpreadSnapshot } from "../physical-deck/spread-record.ts";
 import { captureLiveReading, clearFaceUpReading, peekFaceUp, publishFaceUpReading } from "./reading-surface.ts";
-import { describeReferenceSource, type AcceptedReference } from "./reference-card.ts";
+import { acceptClientReference, describeReferenceSource, explicitAmbiguityReply, type AcceptedReference } from "./reference-card.ts";
 import {
   bindReferenceAccount,
   bindReferenceConversation,
@@ -32,6 +32,7 @@ import {
   openReferenceDetail,
   peekReference,
   resetReferenceSurface,
+  restoreReferenceFocus,
 } from "./reference-surface.ts";
 
 const memory = new Map<string, string>();
@@ -142,6 +143,13 @@ test("reference handlers do not import a draw, a consent write, or the physical 
   assert.equal(ui.includes('className="pointer-events-none fixed z-20'), true);
   assert.equal(ui.includes('className="pointer-events-auto w-[7.5rem]"'), true);
   assert.equal(ui.includes("physical-deck"), false);
+  assert.equal(ui.includes("restoreReferenceFocus"), true);
+  assert.equal(ui.includes("onCloseAutoFocus"), true);
+  assert.equal(ui.includes("const thumb = shown && !keyboard"), true);
+  assert.equal(ui.includes("open={offer !== null}"), true);
+  const session = readFileSync(new URL("../../components/solace-session.tsx", import.meta.url), "utf8");
+  assert.equal(session.includes("if (!accountId || !replyKey || !reference) return;"), true);
+  assert.equal(session.includes("offerReference({ ...reference, accountId, conversationId, replyKey })"), true);
   const self = readFileSync(new URL("./reference-reading.test.ts", import.meta.url), "utf8");
   assert.equal(/from ["']playwright["']/.test(self), false);
   assert.equal(self.includes("chromium" + ".launch"), false);
@@ -280,6 +288,20 @@ test("opening, closing, dismissing, and reopening a reference leaves the partial
 
   bindReferenceAccount(OWNER);
   bindReferenceConversation("talk-16");
+  const uncertain = explicitAmbiguityReply({
+    cards: [],
+    journals: [],
+    ask: "More than one installed card matches this title. None was chosen. Which card do you mean?",
+  });
+  assert.equal(uncertain?.reference, null);
+  assert.equal(uncertain?.text.includes("card 7"), false);
+  assert.equal(acceptClientReference(null), null);
+  assert.equal(acceptClientReference({ text: uncertain?.text, reference: null }), null);
+  assert.equal(peekReference().shown, null);
+  let focused = 0;
+  restoreReferenceFocus({ preventDefault() {} }, { focus() { focused += 1; } }, true);
+  restoreReferenceFocus({ preventDefault() {} }, { focus() { focused += 1; } }, false);
+  assert.equal(focused, 1);
   assert.equal(offerReference(offer("reply-1")), "shown");
   const shown = describeReferenceSource({
     status: "exact",

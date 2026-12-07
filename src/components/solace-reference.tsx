@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { CardMeaningBlocks, SourceProvenanceNote } from "@/components/card-detail-text";
 import { cardImageSrc, placedArtStyle, TarotCardFace } from "@/components/tarot-card";
@@ -25,6 +25,7 @@ import {
   dismissReference,
   openReferenceDetail,
   peekReference,
+  restoreReferenceFocus,
   subscribeReference,
   type ReferenceOffer,
 } from "@/lib/solace/reference-surface";
@@ -74,6 +75,8 @@ export function SolaceReferenceLayer() {
   const [viewing, setViewing] = useState<Offer | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const [perm, setPerm] = useState(0);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const restoreOpener = useRef(true);
   const accountId = user?.id ?? null;
 
   useEffect(() => {
@@ -128,12 +131,18 @@ export function SolaceReferenceLayer() {
   const art = cardFor(shown);
   const open = () => {
     if (!shown) return;
+    restoreOpener.current = true;
     setViewing(shown);
     openReferenceDetail();
   };
   const close = () => {
     setViewing(null);
     closeReferenceDetail();
+  };
+  const dismiss = () => {
+    restoreOpener.current = false;
+    setViewing(null);
+    dismissReference();
   };
   const roleText = REFERENCE_ROLE_TEXT;
   const thumb = shown && !keyboard && typeof document !== "undefined"
@@ -145,6 +154,7 @@ export function SolaceReferenceLayer() {
           <div className="pointer-events-auto w-[7.5rem]">
             <div className="relative ml-auto w-[4.5rem]">
               <button
+                ref={openRef}
                 type="button"
                 className="block w-full overflow-hidden rounded-md shadow-card"
                 style={{ opacity: 0.68 }}
@@ -162,8 +172,7 @@ export function SolaceReferenceLayer() {
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
-                  setViewing(null);
-                  dismissReference();
+                  dismiss();
                 }}
               >
                 <span className="grid size-6 place-items-center rounded-full bg-bg/90 text-fg shadow-card">
@@ -194,10 +203,8 @@ export function SolaceReferenceLayer() {
         card={cardFor(viewing)}
         pending={cardQuery.isPending}
         onClose={close}
-        onDismiss={() => {
-          setViewing(null);
-          dismissReference();
-        }}
+        onDismiss={dismiss}
+        onCloseAutoFocus={(event) => restoreReferenceFocus(event, openRef.current, restoreOpener.current)}
         onJournal={(source) => {
           const search = source.category === "card"
             ? { reading: source.entryId }
@@ -221,6 +228,7 @@ function ReferenceDetail({
   pending,
   onClose,
   onDismiss,
+  onCloseAutoFocus,
   onJournal,
 }: {
   accountId: string | null;
@@ -230,6 +238,7 @@ function ReferenceDetail({
   pending: boolean;
   onClose: () => void;
   onDismiss: () => void;
+  onCloseAutoFocus: (event: Event) => void;
   onJournal: (source: PublicJournalSource) => void;
 }) {
   const readings = useJournal((state) => state.readings);
@@ -262,7 +271,7 @@ function ReferenceDetail({
     : null;
   return (
     <Dialog open={offer !== null} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{card?.name || offer?.cardName}</DialogTitle>
           <DialogDescription>

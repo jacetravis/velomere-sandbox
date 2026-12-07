@@ -88,6 +88,12 @@ export function dismissReference() {
   emit();
 }
 
+/** Close returns to the opener. Dismiss does not move focus onto another control. */
+export function restoreReferenceFocus(event: { preventDefault(): void }, opener: { focus(): void } | null, restore: boolean) {
+  event.preventDefault();
+  if (restore) opener?.focus();
+}
+
 export function clearReference() {
   surface = { ...surface, shown: null, pending: null, detail: false };
   emit();
