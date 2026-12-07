@@ -6,7 +6,22 @@ import { spawn } from "node:child_process";
 import test from "node:test";
 import { createServer, type ViteDevServer } from "vite";
 import { chromium, type Browser } from "playwright";
-import { geometryView } from "./geometry-view.ts";
+
+declare global {
+  interface Window {
+    __geometryCalls: number[];
+    __geometryTrace: string[];
+    __resolveGeometry: (id: number, row: {
+      available: boolean;
+      geometryUrl?: string | null;
+      artRole?: string | null;
+      artLabel?: string | null;
+      sceneHash?: string | null;
+      joins?: number | null;
+    }) => void;
+  }
+}
+import { boundGeometry, geometryView } from "./geometry-view.ts";
 
 const COMPANION = "data:image/svg+xml,companion";
 const GEOMETRY = "data:image/svg+xml,geometry";
@@ -44,6 +59,10 @@ test("geometry stays a distinct preserved file and does not relabel an ordinary 
   assert.equal(failed.geometrySrc, null);
   assert.match(failed.note ?? "", /could not be opened/);
   assert.equal(failed.control, "Return to Artwork");
+  const kept = { cardId: 22, geometryUrl: GEOMETRY };
+  assert.equal(boundGeometry(22, kept), kept);
+  assert.equal(boundGeometry(11, kept), null);
+  assert.equal(boundGeometry(null, kept), null);
   const source = readFileSync(new URL("./geometry-view.ts", import.meta.url), "utf8");
   assert.equal(source.includes("localStorage"), false);
   assert.equal(source.includes("fetch("), false);
@@ -148,6 +167,130 @@ test("a narrow zoom can show the preserved geometry from the keyboard without wr
   assert.equal(await portCode(8080), previewBefore);
 });
 
+test("deck geometry stays on the selected card through cache, late replies, zoom, and focus", { timeout: 180000 }, async () => {
+  const root = new URL("../../../", import.meta.url).pathname;
+  const previewBefore = await portCode(8080);
+  const deck = readFileSync(new URL("../../components/deck-page.tsx", import.meta.url), "utf8");
+  assert.equal(deck.includes("useDeckCardGeometry"), true);
+  assert.equal(deck.includes("setGeometryMeta"), false);
+  assert.equal(deck.includes("querySelector"), false);
+  const zoom = readFileSync(new URL("../../components/art-zoom.tsx", import.meta.url), "utf8");
+  assert.equal(zoom.includes("data-geometry-return"), false);
+  assert.equal(zoom.includes("querySelector"), false);
+  let server: ViteDevServer | null = null;
+  let browser: Browser | null = null;
+  const errors: string[] = [];
+  try {
+    server = await createServer({
+      root,
+      configFile: new URL("../../../vite.config.ts", import.meta.url).pathname,
+      server: { host: "127.0.0.1", port: 8103, strictPort: true, cors: true },
+    });
+    if (server.config.server.port !== 8103) throw new Error(`refusing to listen on port ${server.config.server.port}`);
+    server.middlewares.stack.unshift({
+      route: "",
+      handle(req: { url?: string }, res: { setHeader: (name: string, value: string) => void; end: (body: string) => void }, next: () => void) {
+        const path = req.url?.split("?")[0];
+        if (path !== "/__deck-geometry.html") return next();
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.setHeader("cache-control", "no-store");
+        res.end(wiringHtml());
+      },
+    });
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 320, height: 700 } });
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.goto("http://127.0.0.1:8103/__deck-geometry.html", { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForSelector("[data-deck-geometry=wired]", { timeout: 20000 });
+    const row = (id: "a" | "b") => ({
+      available: true,
+      geometryUrl: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" id="geometry-${id}" width="20" height="30"><rect width="20" height="30" fill="#abcdef"/></svg>`)}`,
+      artRole: "companion",
+      artLabel: "Companion artwork",
+      sceneHash: id === "a" ? "scene-a-1234567890" : "scene-b-1234567890",
+      joins: id === "a" ? 3 : 5,
+    });
+    await page.waitForFunction(() => window.__geometryCalls.includes(11));
+    await page.getByRole("button", { name: "Select B" }).click();
+    await page.waitForFunction(() => window.__geometryCalls.includes(22));
+    await page.evaluate(() => {
+      window.__geometryTrace = [];
+    });
+    await page.evaluate((payload) => window.__resolveGeometry(11, payload), row("a"));
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const late = await page.evaluate(() => window.__geometryTrace.slice());
+    assert.equal(late.some((line) => line.startsWith("22|") && line.includes("geometry-a")), false);
+    assert.match(await page.locator("main img").getAttribute("src") ?? "", /card-b/);
+    assert.equal(await page.evaluate(() => document.body.innerHTML.includes("geometry-a")), false);
+    await page.evaluate((payload) => window.__resolveGeometry(22, payload), row("b"));
+    await page.getByRole("button", { name: "Show Original Geometry" }).waitFor();
+    assert.match(await page.locator("main").innerText(), /Explain Symbols/);
+    assert.match(await page.locator("main img").getAttribute("src") ?? "", /card-b/);
+    await page.getByRole("button", { name: "Select A" }).click();
+    await page.waitForFunction(() => {
+      const calls = window.__geometryCalls.filter((id) => id === 11).length;
+      return document.body.innerText.includes("Show Original Geometry") || calls > 1;
+    });
+    if ((await page.evaluate(() => window.__geometryCalls.filter((id) => id === 11).length)) > 1) {
+      await page.evaluate((payload) => window.__resolveGeometry(11, payload), row("a"));
+    }
+    await page.getByRole("button", { name: "Show Original Geometry" }).waitFor();
+    await page.getByRole("button", { name: "Show Original Geometry" }).focus();
+    await page.keyboard.press("Enter");
+    assert.match(await page.locator("main img").getAttribute("src") ?? "", /geometry-a/);
+    assert.match(await page.locator("main").innerText(), /Scene scene-a-12345678/);
+    assert.match(await page.locator("main").innerText(), /Joins 3/);
+    const callsBefore = await page.evaluate(() => window.__geometryCalls.filter((id) => id === 22).length);
+    await page.evaluate(() => {
+      window.__geometryTrace = [];
+    });
+    await page.getByRole("button", { name: "Select B" }).click();
+    const cached = await page.evaluate(() => window.__geometryTrace.slice());
+    assert.equal(cached.length > 0, true);
+    assert.equal(cached.some((line) => line.includes("geometry-a")), false);
+    assert.equal(cached.some((line) => line.startsWith("22|") && line.includes("card-b")), true);
+    assert.match(await page.locator("main img").getAttribute("src") ?? "", /card-b/);
+    assert.equal(await page.getByRole("button", { name: "Show Original Geometry" }).count(), 1);
+    assert.equal(await page.evaluate(() => window.__geometryCalls.filter((id) => id === 22).length), callsBefore);
+    await page.getByRole("button", { name: "Select A" }).click();
+    await page.getByRole("button", { name: "Show Original Geometry" }).press("Enter");
+    await page.getByRole("button", { name: "Open bound zoom" }).press("Enter");
+    const overlay = page.locator("[data-art-zoom]");
+    await overlay.waitFor();
+    assert.match(await overlay.locator("img").getAttribute("src") ?? "", /geometry-a/);
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "Select B");
+      button?.click();
+    });
+    assert.match(await overlay.locator("img").getAttribute("src") ?? "", /card-b/);
+    assert.equal(((await overlay.locator("img").getAttribute("src")) ?? "").includes("geometry-a"), false);
+    assert.equal(await page.locator("[data-selected]").getAttribute("data-selected"), "22");
+    await overlay.getByRole("button", { name: "Close" }).press("Enter");
+    await page.waitForSelector("[data-art-zoom]", { state: "detached" });
+    assert.equal((await page.evaluate(() => document.activeElement?.textContent?.trim()))?.includes("Show Original Geometry"), true);
+    await page.getByRole("button", { name: "Decoy return" }).focus();
+    await page.getByRole("button", { name: "Open free zoom" }).press("Enter");
+    await page.locator("[data-art-zoom]").getByRole("button", { name: "Close" }).press("Enter");
+    await page.waitForSelector("[data-art-zoom]", { state: "detached" });
+    const afterFree = await page.evaluate(() => {
+      const active = document.activeElement;
+      const text = active?.childElementCount ? "" : (active?.textContent?.trim() ?? "");
+      return {
+        decoy: active?.getAttribute("data-geometry-return") != null,
+        geometry: text === "Show Original Geometry" || text === "Return to Artwork",
+      };
+    });
+    assert.deepEqual(afterFree, { decoy: false, geometry: false });
+    assert.equal(errors.length, 0, errors.join(" | "));
+  } finally {
+    await browser?.close();
+    await server?.close();
+  }
+  assert.equal(await portCode(8103), 0);
+  assert.equal(await portCode(8080), previewBefore);
+});
+
 test("the geometry fixture is not in the production build", { timeout: 180000 }, async () => {
   const root = new URL("../../../", import.meta.url).pathname;
   const out = join(tmpdir(), `geometry-view-build-${process.pid}`);
@@ -166,7 +309,9 @@ test("the geometry fixture is not in the production build", { timeout: 180000 },
       if (!/\.(html|js|mjs|css|txt|json)$/.test(file)) continue;
       const text = readFileSync(file, "utf8");
       assert.equal(text.includes("__geometry-view"), false, file);
+      assert.equal(text.includes("__deck-geometry"), false, file);
       assert.equal(text.includes("Synthetic Lantern"), false, file);
+      assert.equal(text.includes("deck-geometry-wiring"), false, file);
       assert.equal(text.includes("localStorage.clear"), false, file);
     }
   } finally {
@@ -174,6 +319,29 @@ test("the geometry fixture is not in the production build", { timeout: 180000 },
     if (!hadVercel) rmSync(vercel, { recursive: true, force: true });
   }
 });
+
+function wiringHtml() {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Deck geometry</title>
+  <script type="module">
+    import RefreshRuntime from "/@react-refresh";
+    RefreshRuntime.injectIntoGlobalHook(window);
+    window.$RefreshReg$ = () => {};
+    window.$RefreshSig$ = () => (type) => type;
+    window.__vite_plugin_react_preamble_installed__ = true;
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/scripts/deck-geometry-wiring.tsx"></script>
+</body>
+</html>`;
+  assert.equal(html.includes("localStorage.clear"), false);
+  return html;
+}
 
 function fixtureHtml() {
   const html = `<!doctype html>

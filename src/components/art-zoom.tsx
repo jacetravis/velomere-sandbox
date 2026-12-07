@@ -24,6 +24,7 @@ export function ArtZoom({
   artRole = null,
   showingGeometry = false,
   onShowingGeometry,
+  returnFocusRef,
 }: {
   card: ZoomCard;
   orientation: Orientation;
@@ -34,6 +35,7 @@ export function ArtZoom({
   artRole?: string | null;
   showingGeometry?: boolean;
   onShowingGeometry?: (showing: boolean) => void;
+  returnFocusRef?: { current: HTMLElement | null };
 }) {
   const [zoom, setZoom] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -47,17 +49,16 @@ export function ArtZoom({
   const requestClose = () => {
     if (closing.current) return;
     closing.current = true;
-    window.setTimeout(onClose, 0);
+    const opener = returnFocusRef?.current ?? null;
+    window.setTimeout(() => {
+      onClose();
+      if (opener?.isConnected) opener.focus();
+    }, 0);
   };
   useEffect(() => {
     setPan({ x: 0, y: 0 });
     setFailed(false);
   }, [card.imageUrl, card.name, geometryUrl, showing]);
-  useEffect(() => {
-    return () => {
-      document.querySelector<HTMLElement>("[data-geometry-return]")?.focus();
-    };
-  }, []);
   const view = geometryView({
     cardImage: card.imageUrl,
     geometryUrl,
@@ -69,6 +70,7 @@ export function ArtZoom({
   if (typeof document === "undefined") return null;
   return createPortal(
     <DismissableLayerBranch
+      data-art-zoom=""
       className="pointer-events-auto fixed inset-0 z-[80] flex flex-col bg-[#120f0c]"
       onPointerDown={(event) => {
         event.stopPropagation();

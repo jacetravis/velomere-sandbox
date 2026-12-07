@@ -9,7 +9,7 @@ import { ArrowDownUp, ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Lo
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { ArtZoom } from "@/components/art-zoom";
-import { DeckGeometryButton } from "@/components/deck-geometry";
+import { DeckGeometryDetails, useDeckCardGeometry } from "@/components/deck-geometry";
 import { DeckSuits, cardSequence } from "@/components/deck-suits";
 import { ChatWithSolace, ConsentLine } from "@/components/entry-links";
 import { FilePicker } from "@/components/file-picker";
@@ -36,7 +36,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { requestUploadConsent } from "@/components/upload-consent";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { geometryView } from "@/lib/cards/geometry-view";
 import { colorName, colorTrack, edgeLook, edgeTrack } from "@/lib/cards/edge";
 import { artMargins, cropPlace, paddedAspect } from "@/lib/cards/fit";
 import { fileToDataUrl, shrinkDataUrl, svgToPng } from "@/lib/cards/image";
@@ -215,9 +214,12 @@ export function DeckPage({ deckId, focusCardId }: any) {
   const [pendingDelete, setPendingDelete] = useState<any>(null);
   const [previewCard, setPreviewCard] = useState<any>(null);
   const [previewFacing, setPreviewFacing] = useState<"upright" | "reversed">("upright");
-  const [geometryOn, setGeometryOn] = useState(false);
-  const [geometryFailed, setGeometryFailed] = useState(false);
-  const [geometryMeta, setGeometryMeta] = useState<{ url: string | null; role: string | null } | null>(null);
+  const geometryReturnRef = useRef<HTMLButtonElement>(null);
+  const deckGeometry = useDeckCardGeometry(
+    previewCard
+      ? { id: Number(previewCard.id), imageUrl: typeof previewCard.imageUrl === "string" ? previewCard.imageUrl : null }
+      : null,
+  );
   const [cardZoom, setCardZoom] = useState(false);
   const [journalCard, setJournalCard] = useState<any>(null);
   const [arrange, setArrange] = useState(false);
@@ -978,11 +980,6 @@ export function DeckPage({ deckId, focusCardId }: any) {
     },
     onError: (err: Error) => toast(err.message),
   });
-  useEffect(() => {
-    setGeometryOn(false);
-    setGeometryFailed(false);
-    setGeometryMeta(null);
-  }, [previewCard?.id]);
   const deckPreview = (
     <div ref={previewRef} className={cn("scroll-mt-16", locked && "pointer-events-none")}>
       <DeckLivePreview
@@ -1008,16 +1005,6 @@ export function DeckPage({ deckId, focusCardId }: any) {
     section === id ? (
       <div className={cn("border-t border-border bg-surface", id == null && "sticky top-28 z-10")}>{deckPreview}</div>
     ) : null;
-  const geometry = previewCard
-    ? geometryView({
-        cardImage: previewCard.imageUrl,
-        geometryUrl: geometryMeta?.url,
-        artRole: geometryMeta?.role,
-        showing: geometryOn ? "geometry" : "artwork",
-        failed: geometryFailed,
-      })
-    : null;
-  const geometryFace = geometry?.source === "geometry" ? geometry.geometrySrc : geometry?.source === "none" ? null : previewCard?.imageUrl;
   return (
     <AppShell>
       <div className="flex flex-col gap-4">
@@ -1463,24 +1450,25 @@ export function DeckPage({ deckId, focusCardId }: any) {
               </button>
               <HoldArt onHold={() => setCardZoom(true)}>
                 <div key={previewCard.id} className={cn("overflow-hidden px-8", browseDir > 0 ? "card-step-next" : browseDir < 0 ? "card-step-prev" : "")}>
-                  {geometryFace ? (
+                  {deckGeometry.face ? (
                     <div
                       className="relative mx-auto w-fit transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                       style={{ transform: previewFacing === "reversed" ? "rotate(180deg)" : "rotate(0deg)" }}
                     >
                       <img
-                        src={cardImageSrc(geometryFace)}
+                        src={cardImageSrc(deckGeometry.face)}
                         alt={previewCard.name}
                         draggable={false}
-                        data-geometry-source={geometry?.source ?? "card"}
+                        data-geometry-source={deckGeometry.view.source}
+                        data-geometry-card={previewCard.id}
                         className="mx-auto max-h-[40dvh] w-auto max-w-full rounded-md object-contain"
                         onError={() => {
-                          if (geometry?.source === "geometry") setGeometryFailed(true);
+                          if (deckGeometry.view.source === "geometry") deckGeometry.fail();
                         }}
                       />
-                      <VelomereBorder src={geometryFace} suit={previewCard.suit} className="rounded-md" />
+                      <VelomereBorder src={deckGeometry.face} suit={previewCard.suit} className="rounded-md" />
                     </div>
-                  ) : geometry?.source === "none" ? null : (
+                  ) : deckGeometry.view.source === "none" ? null : (
                     <div
                       className="mx-auto w-full max-w-[12rem] overflow-hidden rounded-md bg-[#f7f3ea] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                       style={{
@@ -1508,16 +1496,12 @@ export function DeckPage({ deckId, focusCardId }: any) {
               {previewFacing === "reversed" ? "Reversed" : "Upright"}
             </button>
             {previewCard.id > 0 ? (
-              <DeckGeometryButton
-                cardId={Number(previewCard.id)}
-                cardImage={previewCard.imageUrl}
-                showing={geometryOn}
-                failed={geometryFailed}
-                onShowing={(next) => {
-                  setGeometryFailed(false);
-                  setGeometryOn(next);
-                }}
-                onMeta={setGeometryMeta}
+              <DeckGeometryDetails
+                record={deckGeometry.bound}
+                view={deckGeometry.view}
+                showing={deckGeometry.showing}
+                buttonRef={geometryReturnRef}
+                onToggle={() => deckGeometry.setShowing(!deckGeometry.showing)}
               />
             ) : null}
             </>
@@ -1650,13 +1634,11 @@ export function DeckPage({ deckId, focusCardId }: any) {
         <ArtZoom
           card={previewCard}
           orientation={previewFacing}
-          geometryUrl={geometryMeta?.url}
-          artRole={geometryMeta?.role}
-          showingGeometry={geometryOn}
-          onShowingGeometry={(next) => {
-            setGeometryFailed(false);
-            setGeometryOn(next);
-          }}
+          geometryUrl={deckGeometry.bound?.geometryUrl}
+          artRole={deckGeometry.bound?.artRole}
+          showingGeometry={deckGeometry.showing}
+          onShowingGeometry={(next) => deckGeometry.setShowing(next)}
+          returnFocusRef={geometryReturnRef}
           onClose={() => setCardZoom(false)}
           onStep={(delta) => {
             const next = browse[browseIndex + delta];

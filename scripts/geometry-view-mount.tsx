@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArtZoom } from "../src/components/art-zoom.tsx";
 import { GeometryControl } from "../src/components/geometry-control.tsx";
@@ -14,14 +14,14 @@ function Case({
   geometryUrl,
   artRole,
   open = false,
-  restoreFocus = false,
+  buttonRef,
 }: {
   name: string;
   cardImage: string | null;
   geometryUrl?: string | null;
   artRole?: string | null;
   open?: boolean;
-  restoreFocus?: boolean;
+  buttonRef?: { current: HTMLButtonElement | null };
 }) {
   const [showing, setShowing] = useState(open);
   const [failed, setFailed] = useState(false);
@@ -49,7 +49,7 @@ function Case({
       )}
       <GeometryControl
         view={view}
-        restoreFocus={restoreFocus}
+        buttonRef={buttonRef}
         onToggle={() => {
           setFailed(false);
           setShowing((value) => !value);
@@ -62,9 +62,10 @@ function Case({
 function Fixture() {
   const [zoom, setZoom] = useState(false);
   const [showing, setShowing] = useState(false);
+  const geometryButton = useRef<HTMLButtonElement>(null);
   return (
     <main data-geometry-fixture="synthetic">
-      <Case name="both" cardImage={companion} geometryUrl={geometry} artRole="companion" restoreFocus />
+      <Case name="both" cardImage={companion} geometryUrl={geometry} artRole="companion" buttonRef={geometryButton} />
       <Case name="missing" cardImage={companion} geometryUrl={null} artRole="companion" />
       <Case name="imported" cardImage={companion} geometryUrl={geometry} artRole={null} />
       <Case name="failed" cardImage={companion} geometryUrl={broken} artRole="companion" open />
@@ -87,6 +88,7 @@ function Fixture() {
           artRole="companion"
           showingGeometry={showing}
           onShowingGeometry={setShowing}
+          returnFocusRef={geometryButton}
           onClose={() => setZoom(false)}
         />
       ) : null}

@@ -24,6 +24,11 @@ export type GeometryView = {
 const MISSING = "Original geometry was not kept with this card.";
 const FAILED = "The original geometry could not be opened.";
 
+export function boundGeometry<T extends { cardId: number }>(selectedId: number | null, record: T | null | undefined) {
+  if (selectedId == null || !record || record.cardId !== selectedId) return null;
+  return record;
+}
+
 function clean(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const next = value.trim();
