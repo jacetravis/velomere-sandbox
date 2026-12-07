@@ -13,6 +13,7 @@ import type { CatalogDeck } from "./library-plan";
 import { normalizeSuit, defaultSort, type Card, type CardInput } from "./types";
 import { cleanLearnUrl } from "@/lib/links";
 import { isDeveloperEmail } from "@/lib/auth/developer";
+import { guestMayClaimOrphanDecks } from "@/lib/auth/sandbox-guest";
 import { commitImportedDeck, type ImportedCardRow } from "./deck-import-commit";
 
 type CardRow = {
@@ -1168,7 +1169,7 @@ export const importCards = createServerFn({ method: "POST" })
 
 export const importNewDeck = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => {
+  .validator((input: unknown): { decision: "import" | "keep-both"; name: string; cards: ImportedCardRow[] } => {
     const raw = (input ?? {}) as { decision?: unknown; name?: unknown; cards?: unknown };
     const decision = raw.decision === "keep-both" ? "keep-both" : raw.decision === "import" ? "import" : null;
     if (!decision) throw new Error("Nothing was imported.");

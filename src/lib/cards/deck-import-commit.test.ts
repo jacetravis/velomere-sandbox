@@ -16,6 +16,16 @@ const card = (name: string, upright = "A kept flame."): ImportedCardRow => ({
   imageUrl: null,
 });
 
+test("deck load still binds the existing guest orphan helper", () => {
+  const source = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+  const imported = source.includes('import { guestMayClaimOrphanDecks } from "@/lib/auth/sandbox-guest";');
+  const called = source.includes("guestMayClaimOrphanDecks(userId)");
+  const redeclared = /(?:function|const|let|class)\s+guestMayClaimOrphanDecks\b/.test(source);
+  assert.equal(imported, true);
+  assert.equal(called, true);
+  assert.equal(redeclared, false);
+});
+
 test("the database commit is atomic and does not change an existing deck", async () => {
   const source = readFileSync(new URL("./deck-import-commit.ts", import.meta.url), "utf8");
   const body = source.replace(/for update/gi, "");
