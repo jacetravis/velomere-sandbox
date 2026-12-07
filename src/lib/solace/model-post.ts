@@ -14,11 +14,12 @@ export async function postConsentedModels<T extends { status: number }>(input: {
   return response;
 }
 
-/** The ordinary completion. A 400 from structured output retries once as plain text, through the same model gate. */
+/** The ordinary completion. Structured output is retried as text only when the caller asks, and only for that call. */
 export async function completeSolace<T extends { status: number }>(input: {
   loadConsent: () => Promise<{ state?: string } | null>;
   post: (model: string, jsonMode: boolean) => Promise<T>;
   jsonMode: boolean;
+  downgradeStructured?: boolean;
 }): Promise<{ response: T; jsonMode: boolean }> {
   const run = async (jsonMode: boolean) => {
     await input.loadConsent();
@@ -29,7 +30,7 @@ export async function completeSolace<T extends { status: number }>(input: {
   };
   let jsonMode = input.jsonMode;
   let response = await run(jsonMode);
-  if (jsonMode && response.status === 400) {
+  if (input.downgradeStructured && jsonMode && response.status === 400) {
     jsonMode = false;
     response = await run(false);
   }

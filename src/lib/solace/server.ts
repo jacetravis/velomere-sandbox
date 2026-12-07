@@ -413,10 +413,11 @@ export const askSolace = createServerFn({ method: "POST" })
         post: (model) => fetchModel(body, model),
       });
     let jsonMode = referenceOn;
-    const complete = async (messages: { role: "system" | "user" | "assistant"; content: string }[], requestedJson: boolean) => {
+    const complete = async (messages: { role: "system" | "user" | "assistant"; content: string }[], requestedJson: boolean, downgradeStructured = false) => {
       const result = await completeSolace({
         loadConsent: () => requireAiEnabled(context.userId),
         jsonMode: requestedJson,
+        downgradeStructured,
         post: (model, mode) => fetchModel({
           temperature: 0.8,
           max_tokens: mode ? 700 : 600,
@@ -424,10 +425,10 @@ export const askSolace = createServerFn({ method: "POST" })
           messages,
         }, model),
       });
-      jsonMode = result.jsonMode;
+      if (downgradeStructured) jsonMode = result.jsonMode;
       return result.response;
     };
-    let response = await complete(thread(evidenceText), jsonMode);
+    let response = await complete(thread(evidenceText), jsonMode, true);
     if (!response.ok) throw new Error("Couldn’t answer just now. Try again.");
     const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
     let text = body.choices?.[0]?.message?.content?.trim() ?? "";

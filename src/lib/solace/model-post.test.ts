@@ -97,6 +97,7 @@ test("a fallback model uses the same consent gate and the same request", async (
   const plain = await completeSolace({
     loadConsent: enabled,
     jsonMode: true,
+    downgradeStructured: true,
     post: async (model, jsonMode) => {
       downgrade.push({ model, jsonMode });
       return { status: downgrade.length === 1 ? 400 : 200, text: "Plain text." };
@@ -108,6 +109,40 @@ test("a fallback model uses the same consent gate and the same request", async (
   ]);
   assert.equal(plain.jsonMode, false);
   assert.equal(plain.response.text, "Plain text.");
+
+  const followUp: Array<{ model: string; jsonMode: boolean }> = [];
+  let followLoads = 0;
+  const follow = await completeSolace({
+    loadConsent: async () => {
+      followLoads += 1;
+      return { state: "enabled" };
+    },
+    jsonMode: true,
+    post: async (model, jsonMode) => {
+      followUp.push({ model, jsonMode });
+      return { status: followUp.length === 1 ? 503 : 400 };
+    },
+  });
+  assert.deepEqual(followUp, [
+    { model: PRIMARY_MODEL, jsonMode: true },
+    { model: FALLBACK_MODEL, jsonMode: true },
+  ]);
+  assert.equal(followLoads, 3);
+  assert.equal(follow.response.status, 400);
+  assert.equal(follow.jsonMode, true);
+
+  const stuck: Array<{ model: string; jsonMode: boolean }> = [];
+  const held = await completeSolace({
+    loadConsent: enabled,
+    jsonMode: true,
+    post: async (model, jsonMode) => {
+      stuck.push({ model, jsonMode });
+      return { status: 400 };
+    },
+  });
+  assert.deepEqual(stuck, [{ model: PRIMARY_MODEL, jsonMode: true }]);
+  assert.equal(held.response.status, 400);
+  assert.equal(held.jsonMode, true);
 
   let blockedPosts = 0;
   await assert.rejects(
@@ -140,6 +175,10 @@ test("a fallback model uses the same consent gate and the same request", async (
   const server = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
   assert.match(server, /postConsentedModels\(/);
   assert.match(server, /completeSolace\(/);
+  assert.match(server, /downgradeStructured/);
+  assert.match(server, /complete\(thread\(evidenceText\), jsonMode, true\)/);
+  assert.match(server, /complete\(thread\(grounded\), jsonMode\)/);
+  assert.equal(server.includes("complete(thread(grounded), jsonMode, true)"), false);
   assert.match(server, /JSON\.stringify\(\{ \.\.\.body, model \}\)/);
   assert.match(server, /Couldn’t answer just now\. Try again\./);
   assert.equal(server.includes("grok-4.3"), false);
