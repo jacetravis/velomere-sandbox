@@ -9,6 +9,7 @@ import { DEFAULT_ENCOUNTER_STYLE, ENCOUNTER_STYLES } from "./style-default.mjs";
 import { PROMPT_VERSION } from "./companion-art.mjs";
 import { meaningFingerprint, readingForArt } from "./art-meaning.mjs";
 import { compileCodexManifest, legendOf, renderCodexOverlay } from "./codex-glyphs.mjs";
+import { clampFreedom, DEFAULT_INTERPRETIVE_FREEDOM, freedomDescription } from "./interpretive-freedom.mjs";
 import { companionAssetUrl } from "../cards/artwork-source.mjs";
 const STYLES = ENCOUNTER_STYLES;
 const PLATE = DEFAULT_ENCOUNTER_STYLE;
