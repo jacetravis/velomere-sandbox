@@ -8,7 +8,7 @@ import { rejectForeignAccount } from "@/lib/solace/continuity";
 import { enforceJournalText, packJournalContext, parseJournalAccess, sourceFromLibrary } from "@/lib/solace/journal-context";
 import { currentFaceNote, formatReadingData, modelReadingPermissions, projectReading, readingEnvelope, shownCardNote, type ReadingPermissions, type ReadingScope, type ReadingSnapshot } from "@/lib/solace/reading-context";
 import { acceptedFocus, DOCUMENTED_CATALOG, resonanceEnvelope, retrieveResonance, type LibraryCard } from "@/lib/solace/resonance";
-import { ambiguityAsk, assignEvidence, evidencePrompt, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, REFERENCE_INSTRUCTION, resolveQualified, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
+import { assignEvidence, evidencePrompt, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, ordinaryReferenceDecision, proposalEvidence, REFERENCE_INSTRUCTION, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
 import { SOLACE_SYSTEM_PREFIX } from "@/lib/solace/references.mjs";
 import { requireAiEnabled } from "@/lib/ai/api";
 import { runConsented } from "@/lib/ai/dispatch";
@@ -226,12 +226,8 @@ async function referencePacketFor(
     }
   }
   if (proposal) {
-    const exact = resolveQualified(rows, userId, { deckHint: proposal.deckName, cardHint: proposal.cardName });
-    if (exact.status === "exact" && exact.card && /^\d+$/.test(exact.card.deckId) && /^\d+$/.test(exact.card.cardId)) {
-      return { cards: [{ ...exact.card, evidenceId: "c1" }], journals };
-    }
-    const ask = exact.status === "ambiguous" ? ambiguityAsk(exact) : "";
-    return { cards: [], journals, ...(ask ? { ask } : {}) };
+    const grounded = proposalEvidence(rows, userId, proposal);
+    return { ...grounded, journals };
   }
   const packet = assignEvidence(selected.cards, journals);
   return selected.ask ? { ...packet, ask: selected.ask } : packet;
@@ -464,12 +460,16 @@ export const askSolace = createServerFn({ method: "POST" })
         else text = "I'm here. I won't take that name, and I won't become that because you said so. Courtesy, yes. The rest waits for some regard.";
       }
     } else if (referenceOn && firstRead) {
-      text = firstRead.text || text;
-      reference = firstRead.reference;
-      if (!reference && firstRead.propose) {
+      const decision = ordinaryReferenceDecision({ packet, settled: firstRead });
+      text = decision.text || text;
+      reference = decision.reference;
+      if (decision.followProposal && firstRead.propose) {
         try {
           const second = await referencePacketFor(context.userId, lastUser?.content ?? "", [], journal, firstRead.propose);
-          if (second.cards.length === 1) {
+          const proposed = ordinaryReferenceDecision({ packet, settled: firstRead, proposalPacket: second });
+          text = proposed.text || text;
+          if (!proposed.followProposal || second.cards.length !== 1) reference = null;
+          else {
             const grounded = evidencePrompt(second);
             const follow = await complete(thread(grounded), jsonMode);
             if (follow.ok) {
@@ -477,8 +477,9 @@ export const askSolace = createServerFn({ method: "POST" })
               const next = followBody.choices?.[0]?.message?.content?.trim() ?? "";
               if (next) {
                 const settled = settleModelReply({ raw: next, packet: second, groundedProposal: second.cards[0] });
-                if (settled.text) text = settled.text;
-                reference = settled.reference;
+                const groundedDecision = ordinaryReferenceDecision({ packet: second, settled });
+                if (groundedDecision.text) text = groundedDecision.text;
+                reference = groundedDecision.reference;
               }
             }
           }

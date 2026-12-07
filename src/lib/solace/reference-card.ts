@@ -187,8 +187,22 @@ export function resolveQualified(
 /** Existing ask. It names no deck the reader does not already own, and it chooses nothing. */
 export function ambiguityAsk(resolved: { status?: string; reason?: "deck" | "card"; matches?: { deckId: string }[] }) {
   if (resolved.status !== "ambiguous" && resolved.reason !== "deck" && resolved.reason !== "card") return "";
-  if (resolved.reason === "card") return "More than one installed card matches this title. None was chosen.";
+  if (resolved.reason === "card") return "More than one installed card matches this title. None was chosen. Which card do you mean?";
   return "More than one installed deck matches that name. Ask again with the deck's full name.";
+}
+
+/** A model-only proposal. One exact numeric card may be grounded. Anything ambiguous is only an ask. */
+export function proposalEvidence(
+  cards: OwnedCard[],
+  accountId: string,
+  proposal: { deckName: string; cardName: string },
+): EvidencePacket {
+  const exact = resolveQualified(cards, accountId, { deckHint: proposal.deckName, cardHint: proposal.cardName });
+  if (exact.status === "exact" && exact.card && acceptedIdentity(exact.card)) {
+    return { cards: [{ ...exact.card, evidenceId: "c1" }], journals: [] };
+  }
+  const ask = exact.status === "ambiguous" ? ambiguityAsk(exact) : "";
+  return ask ? { cards: [], journals: [], ask } : { cards: [], journals: [] };
 }
 
 const ABSENT = "Edition is not recorded. Page is not recorded. No source link is recorded.";
@@ -585,6 +599,8 @@ export function settleModelReply(input: {
   const parsed = parseSolaceReply(input.raw, input.packet);
   const enveloped = Boolean(extractEnvelope(input.raw));
   const text = parsed.text || (enveloped ? "" : input.raw.trim().slice(0, 4000));
+  const ask = input.packet.ask?.trim() ?? "";
+  if (ask) return { text: clarifyAmbiguity(text, ask), reference: null, propose: null };
   const sources: AcceptedReference["sources"] = [];
   for (const id of parsed.cited) {
     const journal = parsed.journals.get(id);
@@ -612,6 +628,43 @@ export function settleModelReply(input: {
     };
   }
   return { text, reference: null, propose: parsed.propose };
+}
+
+function clarifyAmbiguity(text: string, ask: string) {
+  const question = ask.trim();
+  if (!question) return text;
+  if (text.includes(question)) return text;
+  const body = text.trim();
+  return body ? `${body}\n\n${question}` : question;
+}
+
+/**
+ * Ordinary response boundary. An explicit ambiguous lookup never becomes a shown card,
+ * and a model-only proposal is eligible to be grounded only when it resolved to one card.
+ */
+export function ordinaryReferenceDecision(input: {
+  packet: EvidencePacket;
+  settled: { text: string; reference: AcceptedReference | null; propose: { deckName: string; cardName: string } | null };
+  proposalPacket?: EvidencePacket | null;
+}): { text: string; reference: AcceptedReference | null; followProposal: boolean } {
+  const explicit = input.packet.ask?.trim() ?? "";
+  if (explicit) return { text: clarifyAmbiguity(input.settled.text, explicit), reference: null, followProposal: false };
+  if (input.proposalPacket) {
+    const proposalAsk = input.proposalPacket.ask?.trim() ?? "";
+    if (proposalAsk || input.proposalPacket.cards.length !== 1) {
+      return {
+        text: proposalAsk ? clarifyAmbiguity(input.settled.text, proposalAsk) : input.settled.text,
+        reference: null,
+        followProposal: false,
+      };
+    }
+    return { text: input.settled.text, reference: null, followProposal: Boolean(input.settled.propose) };
+  }
+  return {
+    text: input.settled.text,
+    reference: input.settled.reference,
+    followProposal: Boolean(input.settled.propose) && !input.settled.reference,
+  };
 }
 
 export function locatedAfterReference(card: OwnedCard): AcceptedReference | null {

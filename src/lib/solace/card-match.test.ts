@@ -107,10 +107,12 @@ test("ambiguous installed names ask instead of choosing a card", () => {
     packet: { cards: [], journals: [], ask: named.ask },
   });
   assert.equal(settled.reference, null);
+  assert.equal(settled.propose, null);
+  assert.match(settled.text, /Ask again with the deck's full name/);
   const proposed = selectReferenceCards({
     accountId: "reader-a",
     cards: LIBRARY,
-    proposal: settled.propose,
+    proposal: { deckName: "Glass", cardName: "Dawn" },
   });
   assert.equal(proposed.cards.length, 0);
   assert.equal(proposed.resolution, "ambiguous");
@@ -123,6 +125,7 @@ test("ambiguous installed names ask instead of choosing a card", () => {
   assert.equal(sameDeck.cards.length, 0);
   assert.equal(sameDeck.resolution, "ambiguous");
   assert.match(sameDeck.ask, /None was chosen/);
+  assert.match(sameDeck.ask, /Which card do you mean/);
   assert.equal(sameDeck.ask.includes("72:7") || sameDeck.ask.includes("card 7"), false);
 
   const copper = selectReferenceCards({
@@ -198,7 +201,7 @@ test("ambiguous installed names ask instead of choosing a card", () => {
   assert.equal(resolver.includes("peekFaceUp"), false);
   assert.equal(server.includes("peekFaceUp"), false);
   assert.equal(server.includes("isSandboxGuestId(userId)"), true);
-  assert.equal(server.includes("ambiguityAsk"), true);
+  assert.equal(server.includes("proposalEvidence"), true);
   assert.equal(JSON.stringify(LIBRARY), before);
   assert.equal(calls, 0);
   globalThis.fetch = previous;
