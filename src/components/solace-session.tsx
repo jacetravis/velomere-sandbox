@@ -1973,13 +1973,14 @@ function SolaceQuietNotes() {
   return (
     <div className="grid gap-1" data-solace-quiet="true">
       {showNote ? (
-        <p className="text-xs leading-snug text-subtle">
+        <p className="text-xs leading-snug text-subtle" aria-label="Noticed. This did not change the table.">
           {note}{" "}
-          <button type="button" className="underline underline-offset-2" onClick={() => { if (note) session.setDraft(note); }}>Ask</button>
+          <button type="button" className="underline underline-offset-2" aria-label="Ask about this notice. This does not change the table." onClick={() => { if (note) session.setDraft(note); }}>Ask</button>
           {" "}
           <button
             type="button"
             className="underline underline-offset-2"
+            aria-label="Dismiss this notice"
             onClick={() => {
               const key = evidenceRef.current;
               if (key) writeObservationMemory(dismissObservation(readObservationMemory(), key));
@@ -1989,11 +1990,12 @@ function SolaceQuietNotes() {
         </p>
       ) : null}
       {showSuggestion ? (
-        <p className="text-xs leading-snug text-subtle">
+        <p className="text-xs leading-snug text-subtle" aria-label="Suggestion. Optional and not applied.">
           {suggestion}{" "}
           <button
             type="button"
             className="underline underline-offset-2"
+            aria-label="Put this question in the draft. Not applied."
             onClick={() => {
               const result = followSuggestion(proposalRef.current);
               if (result.draft) session.setDraft(result.draft);
