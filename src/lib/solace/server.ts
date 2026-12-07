@@ -11,7 +11,7 @@ import { acceptedFocus, DOCUMENTED_CATALOG, resonanceEnvelope, retrieveResonance
 import { assignEvidence, evidencePrompt, explicitAmbiguityReply, journalEvidenceEntries, journalsCitedIn, mentionFromMessage, ordinaryReferenceDecision, proposalEvidence, REFERENCE_INSTRUCTION, selectReferenceCards, settleModelReply, type AcceptedReference, type EvidencePacket, type OwnedCard } from "@/lib/solace/reference-card";
 import { SOLACE_SYSTEM_PREFIX } from "@/lib/solace/references.mjs";
 import { requireAiEnabled } from "@/lib/ai/api";
-import { runConsented } from "@/lib/ai/dispatch";
+import { completeSolace, postConsentedModels } from "@/lib/solace/model-post";
 
 type Turn = { role: "user" | "assistant"; content: string };
 
@@ -398,38 +398,36 @@ export const askSolace = createServerFn({ method: "POST" })
       ...data.messages,
       ...(shownNote ? [{ role: "system" as const, content: shownNote }] : []),
     ];
-    const postSolace = async (body: Record<string, unknown>) => {
-      const once = (model: string) =>
-        runConsented(
-          () => requireAiEnabled(context.userId),
-          () => fetch("https://api.x.ai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({ ...body, model }),
-          }),
-        );
-      const response = await once("grok-4.5");
-      if (response.status === 502 || response.status === 503) return once("grok-4.3");
-      return response;
-    };
-    const complete = async (messages: { role: "system" | "user" | "assistant"; content: string }[], jsonMode: boolean) => {
-      await requireAiEnabled(context.userId);
-      return postSolace({
-        temperature: 0.8,
-        max_tokens: jsonMode ? 700 : 600,
-        ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
-        messages,
+    const fetchModel = (body: Record<string, unknown>, model: string) =>
+      fetch("https://api.x.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ ...body, model }),
       });
-    };
+    const postSolace = (body: Record<string, unknown>) =>
+      postConsentedModels({
+        loadConsent: () => requireAiEnabled(context.userId),
+        post: (model) => fetchModel(body, model),
+      });
     let jsonMode = referenceOn;
+    const complete = async (messages: { role: "system" | "user" | "assistant"; content: string }[], requestedJson: boolean) => {
+      const result = await completeSolace({
+        loadConsent: () => requireAiEnabled(context.userId),
+        jsonMode: requestedJson,
+        post: (model, mode) => fetchModel({
+          temperature: 0.8,
+          max_tokens: mode ? 700 : 600,
+          ...(mode ? { response_format: { type: "json_object" } } : {}),
+          messages,
+        }, model),
+      });
+      jsonMode = result.jsonMode;
+      return result.response;
+    };
     let response = await complete(thread(evidenceText), jsonMode);
-    if (jsonMode && response.status === 400) {
-      jsonMode = false;
-      response = await complete(thread(evidenceText), false);
-    }
     if (!response.ok) throw new Error("Couldn’t answer just now. Try again.");
     const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
     let text = body.choices?.[0]?.message?.content?.trim() ?? "";
