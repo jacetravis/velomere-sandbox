@@ -8,20 +8,20 @@ export function ArtworkSourceNote({
   artRole = null,
   cardImage = null,
   geometryUrl = null,
+  companionUrl = null,
+  companionCardId = null,
   showing = "artwork",
   failed = false,
-  recordedOrigin = null,
-  recordedUsage = null,
   className = "",
 }: {
   cardId?: string | number | null;
   artRole?: string | null;
   cardImage?: string | null;
   geometryUrl?: string | null;
+  companionUrl?: string | null;
+  companionCardId?: string | number | null;
   showing?: "artwork" | "geometry";
   failed?: boolean;
-  recordedOrigin?: { cardId?: string | number | null; url?: string | null; kind?: string | null } | null;
-  recordedUsage?: { cardId?: string | number | null; url?: string | null; text?: string | null } | null;
   className?: string;
 }) {
   const view = geometryView({
@@ -35,14 +35,12 @@ export function ArtworkSourceNote({
   const use = artworkUse({
     cardId,
     shownUrl,
-    cardImage,
     geometryUrl,
-    artRole,
-    recordedOrigin,
-    recordedUsage,
+    companionUrl,
+    companionCardId,
   });
   return (
-    <div className={`grid gap-1 text-sm ${className}`} data-artwork-origin={use.origin} data-artwork-card={cardId ?? ""} data-artwork-usage={use.usageRecorded ? "recorded" : "unrecorded"}>
+    <div className={`grid gap-1 text-sm ${className}`} data-artwork-origin={use.origin} data-artwork-card={cardId ?? ""}>
       <p>Artwork source <span>{use.originLabel}</span></p>
       <p>Usage <span>{use.usageLabel}</span></p>
       <p className="text-xs opacity-80">Artwork source is not permission to reuse this picture.</p>

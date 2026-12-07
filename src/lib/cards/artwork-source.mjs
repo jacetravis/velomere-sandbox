@@ -1,70 +1,49 @@
 /**
- * Read-only artwork origin and usage for the exact file on screen.
- * Origin is not permission to reuse the picture. Usage is shown only when
- * a displayable string is recorded for that same card and file.
+ * Read-only origin of the file on screen.
+ * Companion requires the displayed URL to be the membership render for this card.
+ * Usage is not a rights claim; nothing reviewed is stored on the asset.
  *
  * @param {{
  *   cardId?: string | number | null,
  *   shownUrl?: string | null,
- *   cardImage?: string | null,
  *   geometryUrl?: string | null,
- *   artRole?: string | null,
- *   recordedOrigin?: { cardId?: string | number | null, url?: string | null, kind?: string | null } | null,
- *   recordedUsage?: { cardId?: string | number | null, url?: string | null, text?: string | null } | null,
+ *   companionUrl?: string | null,
+ *   companionCardId?: string | number | null,
  * }} input
  */
 export function artworkUse(input) {
   const shown = clean(input.shownUrl);
-  const cardImage = clean(input.cardImage);
   const geometry = clean(input.geometryUrl);
-  const role = input.artRole === "companion" || input.artRole === "geometry" || input.artRole === "legacy" ? input.artRole : null;
-  const origin = originFor({ shown, cardImage, geometry, role, cardId: input.cardId, recordedOrigin: input.recordedOrigin });
-  const usage = usageFor(input.cardId, shown, input.recordedUsage);
+  const companion = clean(input.companionUrl);
+  const origin = shown && geometry && shown === geometry
+    ? { id: "procedural", label: "Preserved procedural geometry" }
+    : shown && companion && shown === companion && sameId(input.cardId, input.companionCardId)
+      ? { id: "companion", label: "Companion artwork" }
+      : { id: "unknown", label: "Unknown" };
   return {
     origin: origin.id,
     originLabel: origin.label,
-    usageLabel: usage,
-    usageRecorded: usage !== "Usage is not recorded.",
+    usageLabel: "Usage is not recorded.",
+    usageRecorded: false,
   };
 }
 
 /**
- * @param {{ shown: string, cardImage: string, geometry: string, role: string | null, cardId: string | number | null | undefined, recordedOrigin: { cardId?: string | number | null, url?: string | null, kind?: string | null } | null | undefined }} input
+ * URL of the membership render when it is the card's current image.
+ * Returns null unless both strings are the same authorized art path.
+ * Does not return the render id on its own.
+ *
+ * @param {string | null | undefined} role
+ * @param {string | null | undefined} renderId
+ * @param {string | null | undefined} imageUrl
  */
-function originFor(input) {
-  if (!input.shown) return unknown();
-  if (input.geometry && input.shown === input.geometry) {
-    return { id: "procedural", label: "Preserved procedural geometry" };
-  }
-  if (input.role === "companion" && input.cardImage && input.shown === input.cardImage && input.shown !== input.geometry) {
-    return { id: "companion", label: "Companion artwork" };
-  }
-  const recorded = input.recordedOrigin;
-  if (
-    recorded?.kind === "imported"
-    && sameId(recorded.cardId, input.cardId)
-    && clean(recorded.url) === input.shown
-    && input.shown !== input.geometry
-  ) {
-    return { id: "imported", label: "Imported image" };
-  }
-  return unknown();
-}
-
-function unknown() {
-  return { id: "unknown", label: "Unknown" };
-}
-
-/**
- * @param {string | number | null | undefined} cardId
- * @param {string} shown
- * @param {{ cardId?: string | number | null, url?: string | null, text?: string | null } | null | undefined} recorded
- */
-function usageFor(cardId, shown, recorded) {
-  const text = typeof recorded?.text === "string" ? recorded.text.trim() : "";
-  if (!shown || !text || !sameId(recorded?.cardId, cardId) || clean(recorded?.url) !== shown) return "Usage is not recorded.";
-  if (text.length > 240 || /https?:\/\//i.test(text) || text.includes("/") || text.includes("\\")) return "Usage is not recorded.";
-  return text;
+export function companionAssetUrl(role, renderId, imageUrl) {
+  if (role !== "companion") return null;
+  const id = typeof renderId === "string" ? renderId.trim() : "";
+  if (!id || id.length > 80 || /[^a-zA-Z0-9]/.test(id)) return null;
+  const image = clean(imageUrl);
+  const renderUrl = `/encounters/art/${id}`;
+  return image === renderUrl ? renderUrl : null;
 }
 
 /**

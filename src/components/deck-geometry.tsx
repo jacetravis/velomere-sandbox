@@ -13,6 +13,7 @@ export type DeckGeometryRecord = {
   geometryUrl: string | null;
   artRole: string | null;
   artLabel: string | null;
+  companionUrl: string | null;
   sceneHash: string | null;
   joins: number | null;
 };
@@ -28,6 +29,7 @@ function normalizeGeometry(cardId: number, row: unknown): DeckGeometryRecord {
     geometryUrl,
     artRole: typeof raw.artRole === "string" ? raw.artRole : null,
     artLabel: typeof raw.artLabel === "string" ? raw.artLabel : null,
+    companionUrl: typeof raw.companionUrl === "string" && raw.companionUrl.trim() ? raw.companionUrl.trim() : null,
     sceneHash: typeof raw.sceneHash === "string" ? raw.sceneHash : null,
     joins: typeof raw.joins === "number" ? raw.joins : null,
   };

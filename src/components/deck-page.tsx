@@ -1510,6 +1510,8 @@ export function DeckPage({ deckId, focusCardId }: any) {
               artRole={deckGeometry.bound?.artRole ?? null}
               cardImage={typeof previewCard.imageUrl === "string" ? previewCard.imageUrl : null}
               geometryUrl={deckGeometry.bound?.geometryUrl ?? null}
+              companionUrl={deckGeometry.bound?.companionUrl ?? null}
+              companionCardId={deckGeometry.bound?.cardId ?? null}
               showing={deckGeometry.showing ? "geometry" : "artwork"}
               failed={deckGeometry.showing && deckGeometry.view.source === "none"}
               className="text-center text-subtle"
@@ -1646,7 +1648,6 @@ export function DeckPage({ deckId, focusCardId }: any) {
           orientation={previewFacing}
           geometryUrl={deckGeometry.bound?.geometryUrl}
           artRole={deckGeometry.bound?.artRole}
-          cardId={previewCard.id}
           showingGeometry={deckGeometry.showing}
           onShowingGeometry={(next) => deckGeometry.setShowing(next)}
           returnFocusRef={geometryReturnRef}

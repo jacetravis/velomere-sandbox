@@ -4,33 +4,32 @@ import { ArtworkSourceNote } from "../src/components/artwork-source-note.tsx";
 import { GeometryControl } from "../src/components/geometry-control.tsx";
 import { geometryView } from "../src/lib/cards/geometry-view.ts";
 
-const cards = {
-  a: { id: 1, name: "Moon", image: "/art/companion-a.png", geometry: "/art/geometry-a.png", role: "companion" as const },
-  b: { id: 2, name: "Moon", image: "/art/other-b.png", geometry: null, role: null },
-};
+const geometry = "/encounters/art/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const render = "/encounters/art/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 function Fixture() {
-  const [key, setKey] = useState<"a" | "b">("a");
+  const [cardId, setCardId] = useState(1);
+  const [image, setImage] = useState(render);
   const [showing, setShowing] = useState(false);
-  const card = cards[key];
   const view = geometryView({
-    cardImage: card.image,
-    geometryUrl: card.geometry,
-    artRole: card.role,
+    cardImage: image,
+    geometryUrl: geometry,
+    artRole: "companion",
     showing: showing ? "geometry" : "artwork",
   });
   return (
     <main>
-      <p>{card.name}</p>
-      <button type="button" onClick={() => { setKey((current) => current === "a" ? "b" : "a"); setShowing(false); }}>Other card</button>
+      <p>Moon</p>
+      <button type="button" onClick={() => { setImage("/cards/owned/manual.png"); setShowing(false); }}>Replace art</button>
+      <button type="button" onClick={() => { setCardId(2); setImage("/cards/owned/other.png"); setShowing(false); }}>Other card</button>
       <ArtworkSourceNote
-        cardId={card.id}
-        artRole={card.role}
-        cardImage={card.image}
-        geometryUrl={card.geometry}
+        cardId={cardId}
+        artRole="companion"
+        cardImage={image}
+        geometryUrl={geometry}
+        companionUrl={render}
+        companionCardId={1}
         showing={showing ? "geometry" : "artwork"}
-        recordedUsage={{ cardId: 1, url: "/art/companion-a.png", text: "Personal copy" }}
-        recordedOrigin={{ cardId: 2, url: "/art/other-b.png", kind: "imported" }}
       />
       <GeometryControl view={view} onToggle={() => setShowing((value) => !value)} />
     </main>

@@ -9,7 +9,7 @@ import { DEFAULT_ENCOUNTER_STYLE, ENCOUNTER_STYLES } from "./style-default.mjs";
 import { PROMPT_VERSION } from "./companion-art.mjs";
 import { meaningFingerprint, readingForArt } from "./art-meaning.mjs";
 import { compileCodexManifest, legendOf, renderCodexOverlay } from "./codex-glyphs.mjs";
-import { clampFreedom, DEFAULT_INTERPRETIVE_FREEDOM, freedomDescription } from "./interpretive-freedom.mjs";
+import { companionAssetUrl } from "../cards/artwork-source.mjs";
 const STYLES = ENCOUNTER_STYLES;
 const PLATE = DEFAULT_ENCOUNTER_STYLE;
 const ENGINE_VERSION = "velomere-encounter-v17.1";
@@ -1930,9 +1930,12 @@ export async function explainCodex(sql, ownerId, { membershipId, encounterCardId
 export async function geometryForDeckCard(sql, ownerId, cardId) {
   await ensureArtSchema(sql);
   const rows = await sql.query(
-    `select m.geometry_render_id, m.render_id, m.art_role, m.scene_hash, a.source_snapshot_json
+    `select m.geometry_render_id, m.render_id, m.art_role, m.scene_hash, a.source_snapshot_json,
+            case when d.id is not null then c.image_url else null end as image_url
        from vel_collection_memberships m
        join vel_adopted_cards a on a.id = m.adopted_card_id
+       left join cards c on c.id = m.card_id
+       left join decks d on d.id = c.deck_id and d.user_id = m.owner_id
       where m.card_id = $1 and m.owner_id = $2
       limit 1`,
     [cardId, ownerId],
@@ -1947,6 +1950,7 @@ export async function geometryForDeckCard(sql, ownerId, cardId) {
     geometryUrl: geometryId ? `/encounters/art/${geometryId}` : null,
     artRole: role,
     artLabel: role === "companion" ? "Companion artwork" : role === "geometry" ? "Geometric Base" : "Current artwork",
+    companionUrl: companionAssetUrl(role, row.render_id, row.image_url),
     sceneHash: row.scene_hash,
     joins: Array.isArray(snapshot.geometry?.joins) ? snapshot.geometry.joins.length : null,
   };
