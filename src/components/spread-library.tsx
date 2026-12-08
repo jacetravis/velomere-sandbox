@@ -123,6 +123,15 @@ export function SpreadLibrary() {
           New Spread
         </button>
       </div>
+      <button
+        type="button"
+        className="mt-2 flex min-h-11 w-full items-center justify-center rounded-2xl border border-dashed border-border px-2 text-sm"
+        onClick={() => {
+          void navigate({ to: "/deck/spreads/$spreadId/edit", params: { spreadId: "new" } });
+        }}
+      >
+        Lay out first
+      </button>
       <div className="mt-3 grid gap-3">{sections.map((id) => block(id))}</div>
     </AppShell>
   );

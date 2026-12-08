@@ -1,25 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { useBlocker } from "@tanstack/react-router";
+import { useCallback, useRef, useState } from "react";
+import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
+import { LayoutBoard } from "@/components/layout-board";
 import { Button, SaveButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { renumber, useSpreads } from "@/lib/spreads/store";
+import { newCustomSpread, renumber, useSpreads } from "@/lib/spreads/store";
+import { clampLayout, nextLayoutPoint } from "@/lib/spreads/layout-first";
 import { readWriteFailure } from "@/lib/storage-notice";
-import { fittedCardWidth } from "@/lib/spreads/fit";
 import type { QuarterTurn, SpreadDefinition, SpreadPosition } from "@/lib/spreads/engine";
 
 const TURNS: QuarterTurn[] = [0, 90, 180, 270];
 
 export function SpreadEditor({ spreadId }: { spreadId: string }) {
-  const source = useSpreads((s) => s.effective(spreadId));
+  const layoutFirst = spreadId === "new";
+  const navigate = useNavigate();
+  const source = useSpreads((s) => (layoutFirst ? null : s.effective(spreadId)));
   const saveSpread = useSpreads((s) => s.saveSpread);
-  const [draft, setDraft] = useState<SpreadDefinition | null>(source ? structuredClone(source) : null);
-  const [selected, setSelected] = useState(source?.positions[0]?.id ?? "");
+  const [draft, setDraft] = useState<SpreadDefinition | null>(() => (layoutFirst ? newCustomSpread() : source ? structuredClone(source) : null));
+  const [selected, setSelected] = useState(draft?.positions[0]?.id ?? "");
   const [dirty, setDirty] = useState(false);
   const [saveNote, setSaveNote] = useState<"idle" | "saved" | "failed" | "quota">("idle");
   const saveLock = useRef(false);
@@ -35,17 +37,6 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
     enableBeforeUnload: blockUnload,
     disabled: !dirty,
   });
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const [canvasBox, setCanvasBox] = useState({ w: 0, h: 0 });
-  useEffect(() => {
-    const node = canvasRef.current;
-    if (!node) return;
-    const measure = () => setCanvasBox({ w: node.clientWidth, h: node.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [draft == null]);
   if (!draft) {
     return (
       <AppShell>
@@ -60,29 +51,24 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
     setDirty(true);
     setSaveNote((note) => (note === "saved" ? "idle" : note));
   };
-  const marker = canvasBox.w
-    ? fittedCardWidth({
-        width: canvasBox.w,
-        height: canvasBox.h,
-        aspect: 0.62,
-        positions: draft.positions,
-      })
-    : 48;
   const selectedPosition = draft.positions.find((item) => item.id === selected) ?? draft.positions[0];
   const patchPosition = (id: string, patch: Partial<SpreadPosition>) => {
     change({ ...draft, positions: draft.positions.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
   };
-  const onCanvas = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!selectedPosition) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = Math.min(0.92, Math.max(0.08, (event.clientX - rect.left) / rect.width));
-    const y = Math.min(0.92, Math.max(0.08, (event.clientY - rect.top) / rect.height));
-    patchPosition(selectedPosition.id, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
-  };
+  const fields = (
+    <div className="mt-4 grid gap-3">
+      <Label htmlFor="spread-name">Name</Label>
+      <Input id="spread-name" value={draft.name} maxLength={80} onChange={(event) => change({ ...draft, name: event.target.value })} />
+      <Label htmlFor="spread-description">Description</Label>
+      <Textarea id="spread-description" value={draft.description} onChange={(event) => change({ ...draft, description: event.target.value })} />
+      <Label htmlFor="spread-question">Opening question</Label>
+      <Input id="spread-question" value={draft.openingQuestion} onChange={(event) => change({ ...draft, openingQuestion: event.target.value })} />
+    </div>
+  );
   return (
     <AppShell>
       <div className="flex items-center justify-between gap-3">
-        <Button asChild variant="ghost"><Link to="/deck/spreads/$spreadId" params={{ spreadId }}>Cancel</Link></Button>
+        <Button asChild variant="ghost">{layoutFirst ? <Link to="/deck/spreads">Cancel</Link> : <Link to="/deck/spreads/$spreadId" params={{ spreadId }}>Cancel</Link>}</Button>
         <div className="flex gap-2">
           <Button type="button" variant="secondary" disabled={!past.current.length} onClick={() => {
             const prev = past.current.pop();
@@ -125,6 +111,7 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
               setDirty(false);
               dirtyRef.current = false;
               setSaveNote("saved");
+              if (layoutFirst) void navigate({ to: "/deck/spreads/$spreadId/edit", params: { spreadId: result.spread.id }, replace: true });
             } finally {
               saveLock.current = false;
             }
@@ -139,45 +126,26 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
             : "Not saved on this device. These edits are still here. Use Save to try again."}
         </p>
       ) : null}
-      <div className="mt-4 grid gap-3">
-        <Label htmlFor="spread-name">Name</Label>
-        <Input id="spread-name" value={draft.name} maxLength={80} onChange={(event) => change({ ...draft, name: event.target.value })} />
-        <Label htmlFor="spread-description">Description</Label>
-        <Textarea id="spread-description" value={draft.description} onChange={(event) => change({ ...draft, description: event.target.value })} />
-        <Label htmlFor="spread-question">Opening question</Label>
-        <Input id="spread-question" value={draft.openingQuestion} onChange={(event) => change({ ...draft, openingQuestion: event.target.value })} />
-      </div>
-      <div
-        ref={canvasRef}
-        className="relative mt-6 aspect-[3/4] w-full overflow-hidden rounded-2xl border border-border bg-bg"
-        onPointerDown={onCanvas}
-      >
-        {draft.positions.map((position) => (
-          <button
-            key={position.id}
-            type="button"
-            className={`absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center border text-[10px] ${position.id === selected ? "border-fg bg-fg text-bg" : "border-accent/70 bg-surface text-fg"}`}
-            style={{ left: `${position.x * 100}%`, top: `${position.y * 100}%`, width: marker, aspectRatio: "0.62", borderRadius: 4, rotate: `${position.rotationDeg}deg`, zIndex: position.zIndex }}
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              setSelected(position.id);
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            {position.order}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-xs text-subtle">Tap a card, then tap the table to place it. On the reading table the layout opens to the edges, and every card keeps one scale. The face-down stack can be dragged.</p>
+      {layoutFirst ? <p className="mt-4 text-sm text-subtle">Place the positions first. Name the spread when the layout is where you want it. Cancel leaves saved spreads unchanged.</p> : null}
+      {layoutFirst ? null : fields}
+      <LayoutBoard
+        positions={draft.positions}
+        selectedId={selectedPosition?.id ?? ""}
+        onSelect={setSelected}
+        onMove={(id, x, y) => patchPosition(id, { x: clampLayout(x), y: clampLayout(y) })}
+      />
+      <p className="mt-2 text-xs text-subtle">Tap a position, then tap the board to place it, or use the move buttons and arrow keys. On the reading table the layout opens to the edges, and every card keeps one scale. The face-down stack can be dragged.</p>
+      {layoutFirst ? fields : null}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button type="button" variant="secondary" onClick={() => {
+          const spot = nextLayoutPoint(draft.positions.length);
           const position = {
             ...draft.positions[0],
             id: crypto.randomUUID(),
             name: `Position ${draft.positions.length + 1}`,
             order: draft.positions.length + 1,
-            x: 0.5,
-            y: 0.5,
+            x: spot.x,
+            y: spot.y,
           };
           change({ ...draft, positions: renumber([...draft.positions, position]) });
           setSelected(position.id);
@@ -200,11 +168,11 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="pos-x">X</Label>
-              <Input id="pos-x" type="number" min={0} max={1} step={0.01} value={selectedPosition.x} onChange={(event) => patchPosition(selectedPosition.id, { x: Number(event.target.value) })} />
+              <Input id="pos-x" type="number" min={0.08} max={0.92} step={0.01} value={selectedPosition.x} onChange={(event) => patchPosition(selectedPosition.id, { x: clampLayout(Number(event.target.value)) })} />
             </div>
             <div>
               <Label htmlFor="pos-y">Y</Label>
-              <Input id="pos-y" type="number" min={0} max={1} step={0.01} value={selectedPosition.y} onChange={(event) => patchPosition(selectedPosition.id, { y: Number(event.target.value) })} />
+              <Input id="pos-y" type="number" min={0.08} max={0.92} step={0.01} value={selectedPosition.y} onChange={(event) => patchPosition(selectedPosition.id, { y: clampLayout(Number(event.target.value)) })} />
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
