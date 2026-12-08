@@ -61,6 +61,7 @@ import { compileVisualPass } from "@/lib/physical-deck/visual/compile";
 import { compileCutVisual } from "@/lib/physical-deck/visual/cut";
 import { prefersReducedMotion } from "@/lib/physical-deck/visual/playback";
 import { interruptThickness, sampleThickness, thicknessFromPointer, type ThumbInterrupt } from "@/lib/physical-deck/motion/thickness";
+import { armHoldLanding, dropPacketLanding, playHoldLanding, primePacketLanding } from "@/lib/physical-deck/packet-landing";
 import { captureSpread } from "@/lib/physical-deck/spread-record";
 import { displayedTableReading, resumeTableReading, tableLaysReading } from "@/lib/physical-deck/table-reading";
 import { catalogPileOrder, deckHistoryOn } from "@/lib/physical-deck/catalog-order";
@@ -424,6 +425,9 @@ export function ReadingTable() {
   const parkRef = useRef<(reason?: ThumbInterrupt) => void>(() => {});
   const thicknessTrack = useRef<HTMLDivElement>(null);
   const [packetThickness, setPacketThickness] = useState(0.5);
+  const [packetLanding, setPacketLanding] = useState(false);
+  const packetLandingRef = useRef(false);
+  packetLandingRef.current = packetLanding;
   const [aim, setAim] = useState<number | null>(null);
   const [, setThicknessReturn] = useState(false);
   const runKind = useRef<"count" | "hold" | null>(null);
@@ -608,7 +612,10 @@ export function ReadingTable() {
 
   useEffect(() => {
     noteTableReturnMounted();
-    return () => noteTableReturnUnmounted();
+    return () => {
+      dropPacketLanding();
+      noteTableReturnUnmounted();
+    };
   }, []);
 
   useEffect(() => {
@@ -645,6 +652,7 @@ export function ReadingTable() {
     if (bootKey.current === identity) return;
     bootKey.current = identity;
     motionGen.current += 1;
+    dropPacketLanding();
     passRef.current = null;
     setPlayback(null);
     const openIds = (useSpreads.getState().session?.assignments ?? [])
@@ -739,6 +747,7 @@ export function ReadingTable() {
       if (note) {
         shuffleRun.current += 1;
         motionGen.current += 1;
+        dropPacketLanding();
         passRef.current = null;
         setPlayback(null);
         const live = physicalState();
@@ -757,6 +766,7 @@ export function ReadingTable() {
         if (live && revision != null && live.revision !== revision) {
           shuffleRun.current += 1;
           motionGen.current += 1;
+          dropPacketLanding();
           passRef.current = null;
           holding.current = false;
           setPlayback(null);
@@ -869,6 +879,7 @@ export function ReadingTable() {
       setPhysicalNote(null);
       setCanFresh(false);
       setPlayback(null);
+      dropPacketLanding();
       motionGen.current += 1;
       passRef.current = null;
       countPlan.current = null;
@@ -892,6 +903,7 @@ export function ReadingTable() {
   };
 
   const abandonPicture = () => {
+    dropPacketLanding();
     shuffleRun.current += 1;
     clearShuffle();
     motionGen.current += 1;
@@ -1035,7 +1047,9 @@ export function ReadingTable() {
     }
     if (pass.mode === "hold") {
       if (!holding.current) {
+        const token = pass.token;
         passRef.current = null;
+        playHoldLanding(packetLandingRef.current, token);
         settleShuffle();
         return;
       }
@@ -1084,6 +1098,7 @@ export function ReadingTable() {
     clearShuffle();
     releaseHoldTimers();
     motionGen.current += 1;
+    dropPacketLanding();
     setPlayback(null);
     setDrawn(null);
     setFlipped(false);
@@ -1115,6 +1130,7 @@ export function ReadingTable() {
     lockedThickness.current = gripUsesThickness(animationChoice) ? sampleThickness(thicknessRef.current) : undefined;
     runKind.current = "hold";
     holding.current = true;
+    armHoldLanding(packetLandingRef.current, token);
     holdStarted.current = performance.now();
     setHeld(true);
     setWorked(true);
@@ -1142,6 +1158,7 @@ export function ReadingTable() {
       if (current.length === 0) return;
       holding.current = false;
       shuffleRun.current += 1;
+      dropPacketLanding();
       passRef.current = null;
       motionGen.current += 1;
       clearShuffle();
@@ -2031,6 +2048,7 @@ export function ReadingTable() {
                 if (event.button !== 0 || !event.isPrimary) return;
                 if (activePointer.current != null || pendingHold.current) return;
                 if (order.length < 2 || !!slip || !!physicalNote || phase === "cutting" || phase === "shuffling") return;
+                primePacketLanding(packetLandingRef.current);
                 const pointerId = event.pointerId;
                 const x = event.clientX;
                 const y = event.clientY;
@@ -2140,7 +2158,10 @@ export function ReadingTable() {
               onKeyDown={(event) => {
                 if (event.key === " " || event.key === "Enter") {
                   event.preventDefault();
-                  if (!event.repeat) beginHold();
+                  if (!event.repeat) {
+                    primePacketLanding(packetLandingRef.current);
+                    beginHold();
+                  }
                   return;
                 }
                 if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -2188,6 +2209,20 @@ export function ReadingTable() {
                 </span>
               </div>
             </div>
+            <button
+              type="button"
+              className="text-xs text-subtle underline-offset-2 hover:underline"
+              aria-pressed={packetLanding}
+              onClick={() => {
+                const next = !packetLanding;
+                packetLandingRef.current = next;
+                setPacketLanding(next);
+                if (!next) dropPacketLanding();
+                else primePacketLanding(true);
+              }}
+            >
+              {packetLanding ? "Packet landing on. This session only." : "Packet landing off"}
+            </button>
             {slip?.landed ? (
               <p className="text-center text-xs text-subtle">A card slipped out. Tap it.</p>
             ) : null}

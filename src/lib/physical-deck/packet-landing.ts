@@ -1,0 +1,136 @@
+/**
+ * One opt-in tick when a Hold to Shuffle picture settles.
+ * Off unless this session turns it on. Nothing is stored.
+ * A missing or blocked audio context does not change the shuffle.
+ */
+
+export type LandingContext = {
+  state: string;
+  sampleRate: number;
+  currentTime: number;
+  destination: unknown;
+  createOscillator: () => LandingNode;
+  createGain: () => LandingNode;
+  createBuffer: (channels: number, length: number, sampleRate: number) => { length: number; getChannelData: (channel: number) => Float32Array };
+  createBufferSource: () => LandingNode & { buffer: unknown };
+  createBiquadFilter: () => LandingNode;
+};
+
+type LandingNode = {
+  connect: (target: unknown) => unknown;
+  start: (when?: number) => void;
+  stop: (when?: number) => void;
+  frequency: { value: number };
+  gain: {
+    value: number;
+    setValueAtTime: (value: number, when: number) => void;
+    exponentialRampToValueAtTime: (value: number, when: number) => void;
+  };
+  type: string;
+  Q: { value: number };
+  buffer?: unknown;
+};
+
+export type LandingResult = "played" | "skipped" | "unavailable";
+
+let armed: number | null = null;
+let played: number | null = null;
+let context: LandingContext | null = null;
+
+export function resetPacketLandingForTests(next: LandingContext | null = null) {
+  armed = null;
+  played = null;
+  context = next;
+}
+
+export function holdSettleCue(input: { enabled: boolean; mode: "hold" | "count" | "cut"; holding: boolean; generationMatches: boolean }) {
+  return input.enabled === true && input.mode === "hold" && input.generationMatches === true && input.holding === false;
+}
+
+export function primePacketLanding(enabled: boolean) {
+  if (enabled !== true) return;
+  try {
+    if (!context) {
+      const host = globalThis as { AudioContext?: new () => LandingContext; webkitAudioContext?: new () => LandingContext };
+      const Factory = host.AudioContext ?? host.webkitAudioContext;
+      if (!Factory) return;
+      context = new Factory();
+    }
+    const running = context as LandingContext & { resume?: () => Promise<unknown> };
+    void running.resume?.().catch(() => {});
+    const buffer = context.createBuffer(1, 1, context.sampleRate || 8000);
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    source.buffer = buffer;
+    source.connect(gain);
+    gain.connect(context.destination);
+    source.start();
+  } catch {
+    // The gesture could not open audio. The shuffle still proceeds.
+  }
+}
+
+export function armHoldLanding(enabled: boolean, token: number) {
+  if (enabled !== true) {
+    armed = null;
+    return;
+  }
+  if (armed !== token) played = null;
+  armed = token;
+}
+
+export function dropPacketLanding() {
+  armed = null;
+}
+
+export function playHoldLanding(enabled: boolean, token: number): LandingResult {
+  if (enabled !== true || armed !== token || played === token) return "skipped";
+  played = token;
+  armed = null;
+  try {
+    if (!context || context.state !== "running") return "unavailable";
+    startPacketLanding(context);
+    return "played";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export function startPacketLanding(target: LandingContext, now = target.currentTime) {
+  const tap = target.createOscillator();
+  const tapGain = target.createGain();
+  tap.type = "sine";
+  tap.frequency.value = 110;
+  tapGain.gain.setValueAtTime(0.0001, now);
+  tapGain.gain.exponentialRampToValueAtTime(0.04, now + 0.006);
+  tapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+  tap.connect(tapGain);
+  tapGain.connect(target.destination);
+  tap.start(now);
+  tap.stop(now + 0.08);
+
+  const length = Math.max(1, Math.floor((target.sampleRate || 8000) * 0.04));
+  const buffer = target.createBuffer(1, length, target.sampleRate || 8000);
+  const data = buffer.getChannelData(0);
+  let seed = 0x5a17;
+  for (let index = 0; index < data.length; index += 1) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const env = Math.sin((Math.PI * index) / data.length);
+    data[index] = ((seed / 4294967296) * 2 - 1) * env * 0.22;
+  }
+  const paper = target.createBufferSource();
+  const filter = target.createBiquadFilter();
+  const paperGain = target.createGain();
+  paper.buffer = buffer;
+  filter.type = "bandpass";
+  filter.frequency.value = 1400;
+  filter.Q.value = 0.6;
+  paperGain.gain.setValueAtTime(0.1, now);
+  paperGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+  paper.connect(filter);
+  filter.connect(paperGain);
+  paperGain.connect(target.destination);
+  paper.start(now);
+  paper.stop(now + 0.05);
+}
