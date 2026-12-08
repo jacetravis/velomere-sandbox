@@ -11,19 +11,19 @@ Fill only these fields:
 | Started | Clock time. |
 | Finished | Clock time. |
 
-Use the invented two-card spread from `src/lib/solace/reading-fixture.ts`. It is not loaded by the app.
+Use the invented two-card spread from `src/lib/solace/reading-fixture.ts`. It is test-only and is not loaded by the app. Use it only if that pair has been provisioned in an isolated setup. If it has not, mark the row unavailable. Do not guess a stand-in from a real deck.
 
 - Spread: Two harbors. Question, if a line is required: `Which harbor is on the table?`
 - Near: Harbor, Paper Kit, deck 41, card 11. `A made-up harbor keeps a small boat at rest.`
 - Far: Harbor, Glass Kit, deck 42, card 27. `A made-up glass shore is not the paper harbor.`
 
-None of the four steps below have been run on a mounted table or a device.
+None of the four steps below have been run on a mounted table or a device. No paid call.
 
 ## 1. Two cards
 
-Lay Near, then Far. Look only.
+Lay Near, then Far, only when the isolated setup already has that pair. Then look only.
 
-Notice the order, which face is up, and that no third card appears.
+Notice the order and facing you actually see after setup, and that no third card appears. Write that observation. Do not copy the fixture if the device shows something else. If the pair is not there, mark unavailable.
 
 Failure: a card is drawn, the order changes, a face flips, or a journal row appears.
 
@@ -37,9 +37,9 @@ Failure: one Harbor stands in for both decks, or the table moves to match the co
 
 ## 3. Voice, start then stop
 
-Start speech on the invented question only, then stop it.
+Do not treat the typed question as spoken. Use Read Aloud, or autoplay only when it is already opt-in, on an app reply. No paid call. If that control is not available, mark the row unavailable.
 
-Notice the first audible word, then silence. Listening must not start again by itself. The two cards must stay as they were.
+Notice the first audible word of that reply, then silence after stop. Listening must not start again by itself. The two cards must stay as they were.
 
 Failure: no first word, speech continues after stop, a stopped line opens a new turn, or the table changes.
 
