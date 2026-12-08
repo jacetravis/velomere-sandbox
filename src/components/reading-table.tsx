@@ -31,6 +31,8 @@ import type { SpreadFace } from "@/lib/solace/reading-context";
 import { project } from "@/lib/spreads/engine";
 import { seatsFromVisible } from "@/lib/spreads/ghost-table";
 import { GhostRehearsal } from "@/components/ghost-rehearsal";
+import { seatsFromTable } from "@/lib/journal/reading-pause";
+import { ReadingPause } from "@/components/reading-pause";
 import { ZoneCue } from "@/components/zone-cue";
 import { PhysicalShuffleMotion, type PicturedScene } from "@/components/physical-shuffle-motion";
 import { zoneCue } from "@/lib/physical-deck/zone-cues";
@@ -1804,6 +1806,27 @@ export function ReadingTable() {
         },
   });
   const ghostWatch = `${activeDeckId ?? "none"}:${spreadLive?.id ?? "none"}:${spreadLive?.version ?? 0}:${drawn?.card.id ?? "none"}:${flipped ? "up" : "down"}`;
+  const pauseSeats = seatsFromTable({
+    assignments: spreadLaid && spreadLive
+      ? spreadLive.assignments.filter((item) => item.location === "table").map((item) => ({
+          positionId: item.positionId,
+          positionOrder: item.positionOrder,
+          positionName: spreadLive.spread.positions.find((position) => position.id === item.positionId)?.name ?? "Position",
+          cardName: item.cardName,
+          face: item.face,
+          location: item.location,
+          angle: item.physicalAngle,
+        }))
+      : null,
+    single: spreadLaid || !drawn
+      ? null
+      : {
+          label: displayed.spread?.positions[0]?.name || "The card",
+          name: drawn.card.name,
+          reversed: drawn.orientation === "reversed",
+          faceUp: flipped,
+        },
+  });
 
   return (
     <AppShell>
@@ -2268,6 +2291,7 @@ export function ReadingTable() {
 
         <div className="mt-3 flex w-full max-w-md flex-col gap-2">
           <GhostRehearsal watch={ghostWatch} spreadLabel={ghostVisible.spreadLabel} seats={ghostVisible.seats} />
+          <ReadingPause spreadLabel={ghostVisible.spreadLabel} interpretation="" seats={pauseSeats} />
           <div className="flex items-center gap-2">
             <Button type="button" variant="secondary" className="flex-1" onClick={clearTable}>
               {CLEAR_READING.label}
