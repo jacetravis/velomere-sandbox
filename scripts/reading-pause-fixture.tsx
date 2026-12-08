@@ -10,11 +10,12 @@ if (root) {
   createRoot(root).render(
     <main data-component="fixture-reading-pause">
       <ReadingPause
+        readerId="fixture-reader"
         spreadLabel="Two harbors"
         interpretation="Already written"
         seats={[
-          { key: "near", order: 1, label: "Near", facing: "upright", face: "up", title: "Harbor" },
-          { key: "far", order: 2, label: "Far", facing: "reversed", face: "down", title: "Folded Secret" },
+          { key: "near", order: 1, label: "Near", facing: "upright", face: "up", title: "Harbor", x: 0.25, y: 0.4 },
+          { key: "far", order: 2, label: "Far", facing: "reversed", face: "down", title: "Folded Secret", x: 0.72, y: 0.62 },
         ]}
       />
     </main>,

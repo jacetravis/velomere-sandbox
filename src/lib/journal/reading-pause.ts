@@ -19,6 +19,8 @@ export type PauseSeatInput = {
   facing: PauseFacing;
   face: "up" | "down";
   title: string;
+  x?: number;
+  y?: number;
 };
 
 export type PauseSeat = PauseSeatInput;
@@ -43,6 +45,8 @@ export type PublicSeat = {
   facing: PauseFacing;
   sealed: boolean;
   title: string | null;
+  x?: number;
+  y?: number;
 };
 
 export type PublicPause = {
@@ -55,12 +59,28 @@ export type PublicPause = {
   revisits: PauseRevisit[];
 };
 
+export type PauseFailure = "unavailable" | "unreadable" | "quota" | "missing" | "unchanged";
+
+export type PauseRead =
+  | { ok: true; pauses: PauseRecord[] }
+  | { ok: false; reason: "unavailable" | "unreadable" };
+
+export type PauseWrite = { ok: true } | { ok: false; reason: PauseFailure };
+
 const QUESTION_LIMIT = 500;
 const NOTE_LIMIT = 500;
 const TEXT_LIMIT = 2000;
 
 function clip(value: string, limit: number) {
   return value.trim().slice(0, limit);
+}
+
+function finitePoint(x: unknown, y: unknown): x is number {
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y);
+}
+
+function pointOf(x: unknown, y: unknown) {
+  return finitePoint(x, y) ? { x, y } : {};
 }
 
 function facingOf(angle: number): PauseFacing {
@@ -78,6 +98,8 @@ export function seatsFromTable(input: {
     face: "up" | "down";
     location: string;
     angle: number;
+    x?: number;
+    y?: number;
   }[] | null;
   single: { label: string; name: string; reversed: boolean; faceUp: boolean } | null;
 }): PauseSeatInput[] {
@@ -91,6 +113,7 @@ export function seatsFromTable(input: {
         facing: facingOf(item.angle),
         face: item.face === "down" ? "down" : "up",
         title: item.cardName,
+        ...(finitePoint(item.x, item.y) ? { x: item.x, y: item.y } : {}),
       }))
       .sort((a, b) => a.order - b.order);
   }
@@ -127,6 +150,7 @@ export function createPause(input: {
       facing: seat.facing,
       face: seat.face === "down" ? "down" : "up",
       title: seat.title.trim(),
+      ...pointOf(seat.x, seat.y),
     })),
     revisits: [],
   };
@@ -147,23 +171,13 @@ export function publicPause(record: PauseRecord): PublicPause {
       facing: seat.facing,
       sealed: seat.face === "down",
       title: seat.face === "down" ? null : seat.title || null,
+      ...pointOf(seat.x, seat.y),
     })),
   };
 }
 
 export function exportPause(record: PauseRecord) {
   return publicPause(record);
-}
-
-export function solacePausePayload(record: PauseRecord) {
-  const view = publicPause(record);
-  return {
-    spreadLabel: view.spreadLabel,
-    question: view.question,
-    interpretation: view.interpretation,
-    revisits: view.revisits,
-    seats: view.seats,
-  };
 }
 
 export function revealSeat(record: PauseRecord, key: string): PauseRecord {
@@ -205,6 +219,7 @@ function asRecord(value: unknown): PauseRecord | null {
       facing: item.facing,
       face: item.face,
       title: item.title,
+      ...pointOf(item.x, item.y),
     });
   }
   const revisits: PauseRevisit[] = [];
@@ -226,59 +241,87 @@ function asRecord(value: unknown): PauseRecord | null {
   };
 }
 
-export function readPauseStore(raw: string | null): PauseRecord[] {
-  if (!raw) return [];
+export function pauseStorageKey(readerId: string) {
+  const token = readerId.trim();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(token)) return `${PAUSE_STORAGE_KEY}:local`;
+  return `${PAUSE_STORAGE_KEY}:${token}`;
+}
+
+export function browserPauseStorage(): PauseStorage | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const storage = window.localStorage;
+    if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function") return null;
+    return storage;
+  } catch {
+    return null;
+  }
+}
+
+export function readPauseStore(raw: string | null): PauseRead {
+  if (raw == null) return { ok: true, pauses: [] };
   try {
     const parsed = JSON.parse(raw) as { version?: unknown; pauses?: unknown };
-    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.pauses)) return [];
-    return parsed.pauses.map(asRecord).filter((item): item is PauseRecord => item != null);
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.pauses)) return { ok: false, reason: "unreadable" };
+    const pauses: PauseRecord[] = [];
+    for (const item of parsed.pauses) {
+      const record = asRecord(item);
+      if (!record) return { ok: false, reason: "unreadable" };
+      pauses.push(record);
+    }
+    return { ok: true, pauses };
   } catch {
-    return [];
+    return { ok: false, reason: "unreadable" };
   }
 }
 
-function writeStore(storage: PauseStorage, pauses: readonly PauseRecord[]): boolean {
+function writeStore(storage: PauseStorage, readerId: string, pauses: readonly PauseRecord[]): PauseWrite {
   try {
-    storage.setItem(PAUSE_STORAGE_KEY, JSON.stringify({ version: 1, pauses }));
-    return true;
+    storage.setItem(pauseStorageKey(readerId), JSON.stringify({ version: 1, pauses }));
+    return { ok: true };
   } catch {
-    return false;
+    return { ok: false, reason: "quota" };
   }
 }
 
-export function loadRecords(storage: PauseStorage): PauseRecord[] {
+export function loadRecords(storage: PauseStorage, readerId: string): PauseRead {
   try {
-    return readPauseStore(storage.getItem(PAUSE_STORAGE_KEY));
+    return readPauseStore(storage.getItem(pauseStorageKey(readerId)));
   } catch {
-    return [];
+    return { ok: false, reason: "unavailable" };
   }
 }
 
-export function loadPublicPauses(storage: PauseStorage): PublicPause[] {
-  return loadRecords(storage).map(publicPause);
+export function loadPublicPauses(storage: PauseStorage, readerId: string): { ok: true; pauses: PublicPause[] } | { ok: false; reason: "unavailable" | "unreadable" } {
+  const read = loadRecords(storage, readerId);
+  if (!read.ok) return read;
+  return { ok: true, pauses: read.pauses.map(publicPause) };
 }
 
-export function savePauseRecord(storage: PauseStorage, record: PauseRecord): { ok: true } | { ok: false } {
-  const pauses = [record, ...loadRecords(storage).filter((item) => item.id !== record.id)].slice(0, 20);
-  return writeStore(storage, pauses) ? { ok: true } : { ok: false };
+export function savePauseRecord(storage: PauseStorage, readerId: string, record: PauseRecord): PauseWrite {
+  if (!record.id.trim()) return { ok: false, reason: "missing" };
+  const current = loadRecords(storage, readerId);
+  if (!current.ok) return current;
+  const pauses = [record, ...current.pauses.filter((item) => item.id !== record.id)];
+  return writeStore(storage, readerId, pauses);
 }
 
-export function revealStored(storage: PauseStorage, id: string, key: string): { ok: true } | { ok: false } {
-  const pauses = loadRecords(storage);
-  const next = pauses.map((item) => (item.id === id ? revealSeat(item, key) : item));
-  return writeStore(storage, next) ? { ok: true } : { ok: false };
+export function revealStored(storage: PauseStorage, readerId: string, id: string, key: string): PauseWrite {
+  const current = loadRecords(storage, readerId);
+  if (!current.ok) return current;
+  const record = current.pauses.find((item) => item.id === id);
+  if (!record) return { ok: false, reason: "missing" };
+  const seat = record.seats.find((item) => item.key === key);
+  if (!seat || seat.face === "up") return { ok: false, reason: seat ? "unchanged" : "missing" };
+  return writeStore(storage, readerId, current.pauses.map((item) => (item.id === id ? revealSeat(item, key) : item)));
 }
 
-export function appendStoredRevisit(storage: PauseStorage, id: string, note: { at: string; text: string }): { ok: true } | { ok: false } {
-  const pauses = loadRecords(storage);
-  let changed = false;
-  const next = pauses.map((item) => {
-    if (item.id !== id) return item;
-    const updated = addRevisit(item, note);
-    if (!updated) return item;
-    changed = true;
-    return updated;
-  });
-  if (!changed) return { ok: false };
-  return writeStore(storage, next) ? { ok: true } : { ok: false };
+export function appendStoredRevisit(storage: PauseStorage, readerId: string, id: string, note: { at: string; text: string }): PauseWrite {
+  const current = loadRecords(storage, readerId);
+  if (!current.ok) return current;
+  const record = current.pauses.find((item) => item.id === id);
+  if (!record) return { ok: false, reason: "missing" };
+  const updated = addRevisit(record, note);
+  if (!updated) return { ok: false, reason: "unchanged" };
+  return writeStore(storage, readerId, current.pauses.map((item) => (item.id === id ? updated : item)));
 }

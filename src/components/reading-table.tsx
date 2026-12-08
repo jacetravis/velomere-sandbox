@@ -1808,15 +1808,19 @@ export function ReadingTable() {
   const ghostWatch = `${activeDeckId ?? "none"}:${spreadLive?.id ?? "none"}:${spreadLive?.version ?? 0}:${drawn?.card.id ?? "none"}:${flipped ? "up" : "down"}`;
   const pauseSeats = seatsFromTable({
     assignments: spreadLaid && spreadLive
-      ? spreadLive.assignments.filter((item) => item.location === "table").map((item) => ({
-          positionId: item.positionId,
-          positionOrder: item.positionOrder,
-          positionName: spreadLive.spread.positions.find((position) => position.id === item.positionId)?.name ?? "Position",
-          cardName: item.cardName,
-          face: item.face,
-          location: item.location,
-          angle: item.physicalAngle,
-        }))
+      ? spreadLive.assignments.filter((item) => item.location === "table").map((item) => {
+          const position = spreadLive.spread.positions.find((entry) => entry.id === item.positionId);
+          return {
+            positionId: item.positionId,
+            positionOrder: item.positionOrder,
+            positionName: position?.name ?? "Position",
+            cardName: item.cardName,
+            face: item.face,
+            location: item.location,
+            angle: item.physicalAngle,
+            ...(typeof position?.x === "number" && typeof position?.y === "number" ? { x: position.x, y: position.y } : {}),
+          };
+        })
       : null,
     single: spreadLaid || !drawn
       ? null
@@ -2291,7 +2295,7 @@ export function ReadingTable() {
 
         <div className="mt-3 flex w-full max-w-md flex-col gap-2">
           <GhostRehearsal watch={ghostWatch} spreadLabel={ghostVisible.spreadLabel} seats={ghostVisible.seats} />
-          <ReadingPause spreadLabel={ghostVisible.spreadLabel} interpretation="" seats={pauseSeats} />
+          <ReadingPause readerId={user?.id ?? "local"} spreadLabel={ghostVisible.spreadLabel} interpretation="" seats={pauseSeats} />
           <div className="flex items-center gap-2">
             <Button type="button" variant="secondary" className="flex-1" onClick={clearTable}>
               {CLEAR_READING.label}
