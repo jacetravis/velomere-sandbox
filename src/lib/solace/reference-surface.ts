@@ -1,3 +1,4 @@
+import { resetTableFaces } from "@/lib/solace/reference-edge";
 import type { AcceptedReference } from "@/lib/solace/reference-card";
 
 export type ReferenceOffer = AcceptedReference & {
@@ -39,18 +40,21 @@ export function peekReference() {
 
 export function resetReferenceSurface() {
   surface = empty();
+  resetTableFaces();
   emit();
 }
 
 export function bindReferenceAccount(accountId: string | null) {
   if (surface.accountId === accountId) return;
   surface = empty(accountId);
+  resetTableFaces();
   emit();
 }
 
 export function bindReferenceConversation(conversationId: string | null) {
   if (surface.conversationId === conversationId) return;
   surface = { ...surface, conversationId, shown: null, pending: null, detail: false, edgeArmed: false };
+  resetTableFaces();
   emit();
 }
 
@@ -97,6 +101,7 @@ export function restoreReferenceFocus(event: { preventDefault(): void }, opener:
 
 export function clearReference() {
   surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false };
+  resetTableFaces();
   emit();
 }
 

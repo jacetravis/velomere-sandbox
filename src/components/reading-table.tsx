@@ -1554,25 +1554,25 @@ export function ReadingTable() {
   useEffect(() => {
     const deckKey = String(active?.id ?? activeDeckId ?? "");
     if (spreadLaid && spreadLive) {
-      publishTableFaces(spreadLive.assignments.filter((item) => item.location === "table").map((item) => ({
+      publishTableFaces(spreadLive.assignments.filter((item) => item.location === "table" && item.face === "up").map((item) => ({
         deckId: String(item.deckId),
         cardId: String(item.cardId),
-        face: item.face === "up" ? "up" as const : "down" as const,
+        face: "up" as const,
         location: "table" as const,
       })));
       return;
     }
-    if (drawn && deckKey) {
+    if (drawn && flipped && deckKey) {
       publishTableFaces([{
         deckId: deckKey,
         cardId: String(drawn.card.id),
-        face: flipped ? "up" : "down",
+        face: "up",
         location: "table",
       }]);
       return;
     }
     publishTableFaces([]);
-  }, [spreadLaid, spreadLive, drawn, flipped, active?.id, activeDeckId]);
+  }, [spreadLaid, spreadLive, drawn, flipped, active?.id, activeDeckId, referenceSurface.accountId, referenceSurface.conversationId, referenceSurface.shown]);
   useEffect(() => () => publishTableFaces([]), []);
   const singleMark = Boolean(!spreadLaid && drawn && flipped && referenceEdge(referenceSurface.shown, [{
     deckId: String(active?.id ?? activeDeckId ?? ""),

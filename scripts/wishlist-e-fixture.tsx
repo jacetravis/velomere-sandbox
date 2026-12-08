@@ -7,8 +7,8 @@ import { DeckComparison } from "../src/components/deck-comparison.tsx";
 import { GeometryFeatureList } from "../src/components/deck-geometry.tsx";
 import { ReferenceEdgeControl } from "../src/components/reference-edge-control.tsx";
 import type { ComparedCard } from "../src/lib/cards/deck-disagree.ts";
-import { peekTableFaces, publishTableFaces, referenceEdge, resetTableFaces, subscribeTableFaces, type FaceCard } from "../src/lib/solace/reference-edge.ts";
-import { bindReferenceAccount, bindReferenceConversation, offerReference, peekReference, resetReferenceSurface, subscribeReference } from "../src/lib/solace/reference-surface.ts";
+import { peekTableFaces, publishTableFaces, referenceEdge, resetTableFaces, subscribeTableFaces } from "../src/lib/solace/reference-edge.ts";
+import { bindReferenceAccount, bindReferenceConversation, clearReference, offerReference, peekReference, resetReferenceSurface, subscribeReference } from "../src/lib/solace/reference-surface.ts";
 
 const GEOMETRY = {
   roots: [{ id: "host", name: "The Star", points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }],
@@ -47,7 +47,7 @@ const REFERENCE = {
   sources: [],
 };
 
-function publish(cards: FaceCard[]) {
+function publish(cards: { deckId: string; cardId: string; face: "up" | "down"; location: "table" }[]) {
   publishTableFaces(cards);
 }
 
@@ -55,9 +55,11 @@ function EdgeTable() {
   const surface = useSyncExternalStore(subscribeReference, peekReference, peekReference);
   const faces = useSyncExternalStore(subscribeTableFaces, peekTableFaces, peekTableFaces);
   const decision = referenceEdge(surface.shown, faces, surface.edgeArmed);
+  const published = faces.map((card) => `${card.deckId}:${card.cardId}:${card.face}`).join(",");
   return (
-    <div>
-      <p data-table-order={faces.map((card) => `${card.deckId}:${card.cardId}:${card.face}`).join(",")}>Synthetic table</p>
+    <div data-edge-region="">
+      <ReferenceEdgeControl />
+      <p data-table-order={published} data-edge-status={decision.status}>Synthetic table</p>
       <ul>
         {faces.map((card, index) => {
           const marked = decision.status === "mark" && card.face === "up" && card.deckId === decision.deckId && card.cardId === decision.cardId;
@@ -77,12 +79,16 @@ function EdgeTable() {
         })}
       </ul>
       <button type="button" onClick={() => publish([{ deckId: "1", cardId: "10", face: "up", location: "table" }])}>Show one face-up match</button>
-      <button type="button" onClick={() => publish([{ deckId: "1", cardId: "10", face: "down", location: "table" }])}>Seal the match</button>
+      <button type="button" onClick={() => publish([
+        { deckId: "1", cardId: "10", face: "down", location: "table" },
+        { deckId: "9", cardId: "4", face: "up", location: "table" },
+      ])}>Show a concealed card</button>
       <button type="button" onClick={() => publish([
         { deckId: "1", cardId: "10", face: "up", location: "table" },
         { deckId: "1", cardId: "10", face: "up", location: "table" },
       ])}>Show two face-up matches</button>
       <button type="button" onClick={() => publish([{ deckId: "9", cardId: "4", face: "up", location: "table" }])}>Show a different deck</button>
+      <button type="button" onClick={() => clearReference()}>Clear the reference</button>
     </div>
   );
 }
@@ -131,7 +137,6 @@ function Fixture() {
           return [];
         }}
       />
-      <ReferenceEdgeControl />
       <EdgeTable />
     </main>
   );

@@ -92,22 +92,44 @@ test("geometry marks, separate decks, and an optional edge stay local", { timeou
     assert.equal(await outlined.getAttribute("data-face"), "up");
     assert.match(await outlined.getAttribute("style") ?? "", /box-shadow:[^;]*2px/i);
     assert.equal((await outlined.getAttribute("style") ?? "").includes("transition"), false);
-    assert.match(await page.locator("body").innerText(), /The matching face-up card is outlined/);
+    assert.match(await page.locator("[data-edge-note]").innerText(), /The matching face-up card is outlined/);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent ?? ""), "Hide the matching edge");
     assert.equal(await page.locator("[data-table-order]").getAttribute("data-table-order"), order);
-    await page.getByRole("button", { name: "Seal the match" }).click();
+    await page.getByRole("button", { name: "Hide the matching edge" }).click();
     assert.equal(await page.locator("[data-reference-edge='true']").count(), 0);
-    assert.equal(await page.locator("[data-face='down']").count(), 1);
-    assert.match(await page.locator("body").innerText(), /It stays sealed/);
+    assert.equal(await page.locator("[data-edge-note]").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Mark the matching card" }).getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator("[data-table-order]").getAttribute("data-table-order"), "1:10:up");
+    await page.getByRole("button", { name: "Mark the matching card" }).click();
+    const cue = async () => ({
+      note: await page.locator("[data-edge-note]").innerText(),
+      published: await page.locator("[data-table-order]").getAttribute("data-table-order"),
+      status: await page.locator("[data-edge-status]").getAttribute("data-edge-status"),
+      outlined: await page.locator("[data-reference-edge='true']").count(),
+      pressed: await page.getByRole("button", { name: "Hide the matching edge" }).getAttribute("aria-pressed"),
+    });
+    await page.getByRole("button", { name: "Show a concealed card" }).click();
+    const concealed = await cue();
+    assert.equal(concealed.published, "9:4:up");
+    assert.equal(String(concealed.published).includes("1:10"), false);
+    assert.equal(await page.getByRole("button", { name: "Face down" }).count(), 0);
+    await page.getByRole("button", { name: "Show a different deck" }).click();
+    const absent = await cue();
+    assert.deepEqual(concealed, absent);
+    assert.match(concealed.note, /stays beside the table/);
+    assert.equal(concealed.note.includes("face down"), false);
+    assert.equal(concealed.note.includes("sealed"), false);
     await page.getByRole("button", { name: "Show two face-up matches" }).click();
     assert.equal(await page.locator("[data-reference-edge='true']").count(), 0);
-    assert.match(await page.locator("body").innerText(), /None is outlined/);
+    assert.match(await page.locator("[data-edge-note]").innerText(), /None is outlined/);
     assert.equal(await page.locator("[data-table-card]").count(), 2);
-    await page.getByRole("button", { name: "Show a different deck" }).click();
+    assert.equal(await page.locator("[data-table-order]").getAttribute("data-table-order"), "1:10:up,1:10:up");
+    await page.getByRole("button", { name: "Clear the reference" }).click();
+    assert.equal(await page.getByRole("button", { name: /Mark the matching card|Hide the matching edge/ }).count(), 0);
+    assert.equal(await page.locator("[data-table-order]").getAttribute("data-table-order"), "");
+    assert.equal(await page.locator("[data-edge-status]").getAttribute("data-edge-status"), "off");
     assert.equal(await page.locator("[data-reference-edge='true']").count(), 0);
-    assert.match(await page.locator("body").innerText(), /stays beside the table/);
-    assert.equal(await page.locator("[data-table-card]").count(), 1);
-    assert.equal(await page.locator("[data-table-order]").getAttribute("data-table-order"), "9:4:up");
+    assert.equal(await page.locator("[data-edge-note]").count(), 0);
     assert.deepEqual(requests, []);
     assert.deepEqual(errors, []);
   } finally {

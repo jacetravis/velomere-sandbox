@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   bindReferenceAccount,
   bindReferenceConversation,
+  clearReference,
   offerReference,
   peekReference,
   resetReferenceSurface,
@@ -11,103 +12,125 @@ import {
 } from "./reference-surface.ts";
 import {
   peekTableFaces,
+  projectVisibleFaces,
   publishTableFaces,
   referenceEdge,
   resetTableFaces,
   subscribeTableFaces,
-  type FaceCard,
 } from "./reference-edge.ts";
 
 const reference = { deckId: "1", cardId: "10" };
+const offer = {
+  accountId: "reader",
+  conversationId: "talk",
+  replyKey: "reply",
+  deckId: "1",
+  cardId: "10",
+  deckName: "Glass",
+  cardName: "The Star",
+  grounding: "provided" as const,
+  sources: [],
+};
 
-function face(over: Partial<FaceCard> & Pick<FaceCard, "deckId" | "cardId" | "face">): FaceCard {
-  return { location: "table", ...over };
-}
-
-test("a reference edge marks one face-up card and leaves every other case alone", () => {
-  const cards = [
-    face({ deckId: "1", cardId: "10", face: "up" }),
-    face({ deckId: "2", cardId: "10", face: "up" }),
+test("a concealed card and an absent card are the same edge decision", () => {
+  const hidden = [
+    { deckId: "1", cardId: "10", face: "down" as const, location: "table" as const },
+    { deckId: "9", cardId: "4", face: "up" as const, location: "table" as const },
   ];
-  const before = JSON.stringify(cards);
-  assert.deepEqual(referenceEdge(reference, cards, false), { status: "off" });
-  assert.deepEqual(referenceEdge(null, cards, true), { status: "off" });
-  assert.deepEqual(referenceEdge(reference, cards, true), { status: "mark", deckId: "1", cardId: "10" });
-  assert.deepEqual(referenceEdge(reference, [face({ deckId: "1", cardId: "10", face: "down" })], true), { status: "sealed" });
+  const absent = [{ deckId: "9", cardId: "4", face: "up" as const, location: "table" as const }];
+  const before = JSON.stringify(hidden);
+  assert.deepEqual(referenceEdge(reference, hidden, true), referenceEdge(reference, absent, true));
+  assert.deepEqual(referenceEdge(reference, hidden, true), { status: "beside" });
+  assert.deepEqual(referenceEdge(reference, hidden, false), { status: "off" });
+  assert.deepEqual(referenceEdge(reference, absent, false), { status: "off" });
+  assert.equal(JSON.stringify(referenceEdge(reference, hidden, true)).includes("10"), false);
+  assert.deepEqual(referenceEdge(reference, [{ deckId: "1", cardId: "10", face: "up", location: "table" }], true), {
+    status: "mark",
+    deckId: "1",
+    cardId: "10",
+  });
   assert.deepEqual(referenceEdge(reference, [
-    face({ deckId: "1", cardId: "10", face: "up" }),
-    face({ deckId: "1", cardId: "10", face: "up" }),
+    { deckId: "1", cardId: "10", face: "up", location: "table" },
+    { deckId: "1", cardId: "10", face: "up", location: "table" },
   ], true), { status: "ambiguous" });
-  assert.deepEqual(referenceEdge(reference, [face({ deckId: "9", cardId: "10", face: "up" })], true), { status: "beside" });
-  const notOnTable = { deckId: "1", cardId: "10", face: "up" as const, location: "waiting" as const };
-  assert.equal(referenceEdge(reference, [notOnTable as FaceCard], true).status, "beside");
-  assert.equal(JSON.stringify(cards), before);
-  assert.deepEqual(cards.map((card) => card.cardId), ["10", "10"]);
+  assert.deepEqual(referenceEdge(null, absent, true), { status: "off" });
+  assert.equal(JSON.stringify(hidden), before);
+  assert.deepEqual(projectVisibleFaces(hidden), projectVisibleFaces(absent));
 });
 
-test("published faces are copies, and arming does nothing until a reference is shown", () => {
+test("the edge store keeps only face-up ids and clears with the reference scope", () => {
   resetReferenceSurface();
   resetTableFaces();
   let notices = 0;
   const stop = subscribeTableFaces(() => {
     notices += 1;
   });
-  const original = [face({ deckId: "1", cardId: "10", face: "down" })];
-  publishTableFaces(original);
-  original[0].face = "up";
-  original.push(face({ deckId: "1", cardId: "11", face: "up" }));
-  assert.deepEqual(peekTableFaces(), [{ deckId: "1", cardId: "10", face: "down", location: "table" }]);
-  publishTableFaces([{ deckId: "1", cardId: "10", face: "down", location: "table" }]);
+  const concealed = { deckId: "1", cardId: "10", face: "down" as const, location: "table" as const };
+  publishTableFaces([concealed]);
+  assert.deepEqual(peekTableFaces(), []);
+  assert.equal(JSON.stringify(peekTableFaces()).includes("10"), false);
+  const visible = { deckId: "9", cardId: "4", face: "up" as const, location: "table" as const };
+  publishTableFaces([concealed, visible]);
+  visible.cardId = "99";
+  assert.deepEqual(peekTableFaces(), [{ deckId: "9", cardId: "4", face: "up", location: "table" }]);
+  publishTableFaces([{ deckId: "1", cardId: "10", face: "down", location: "table" }, { deckId: "9", cardId: "4", face: "up", location: "table" }]);
   assert.equal(notices, 1);
   assert.equal(setReferenceEdge(true), undefined);
   assert.equal(peekReference().edgeArmed, false);
   bindReferenceAccount("reader");
   bindReferenceConversation("talk");
-  assert.equal(offerReference({
-    accountId: "reader",
-    conversationId: "talk",
-    replyKey: "reply",
-    deckId: "1",
-    cardId: "10",
-    deckName: "Glass",
-    cardName: "The Star",
-    grounding: "provided",
-    sources: [],
-  }), "shown");
+  publishTableFaces([{ deckId: "1", cardId: "10", face: "up", location: "table" }]);
+  assert.equal(offerReference(offer), "shown");
   setReferenceEdge(true);
   assert.equal(peekReference().edgeArmed, true);
-  offerReference({
-    accountId: "reader",
-    conversationId: "talk",
-    replyKey: "reply-2",
-    deckId: "2",
-    cardId: "10",
-    deckName: "Copper",
-    cardName: "The Star",
-    grounding: "provided",
-    sources: [],
-  });
+  assert.equal(peekTableFaces()[0]?.cardId, "10");
+  offerReference({ ...offer, replyKey: "reply-2", deckId: "2" });
   assert.equal(peekReference().edgeArmed, false);
-  stop();
+  assert.equal(peekTableFaces()[0]?.cardId, "10");
+  bindReferenceConversation("talk-2");
+  assert.deepEqual(peekTableFaces(), []);
+  assert.equal(peekReference().shown, null);
+  bindReferenceConversation("talk-2");
+  publishTableFaces([{ deckId: "1", cardId: "10", face: "up", location: "table" }]);
+  bindReferenceAccount("reader");
+  assert.equal(peekTableFaces()[0]?.cardId, "10");
+  bindReferenceAccount("reader-b");
+  assert.deepEqual(peekTableFaces(), []);
+  bindReferenceAccount("reader");
+  bindReferenceConversation("talk");
+  publishTableFaces([{ deckId: "1", cardId: "10", face: "up", location: "table" }]);
+  clearReference();
+  assert.equal(peekReference().edgeArmed, false);
+  assert.equal(peekReference().shown, null);
+  assert.deepEqual(peekTableFaces(), []);
+  publishTableFaces([{ deckId: "1", cardId: "8", face: "up", location: "table" }]);
   resetReferenceSurface();
-  resetTableFaces();
+  assert.deepEqual(peekTableFaces(), []);
+  stop();
 });
 
-test("the table outline is optional and does not flip, focus, or rewrite geometry", () => {
+test("the table outline is optional and does not publish a concealed identity", () => {
   const table = readFileSync(new URL("../../components/reading-table.tsx", import.meta.url), "utf8");
   const spread = readFileSync(new URL("../../components/spread-table.tsx", import.meta.url), "utf8");
   const control = readFileSync(new URL("../../components/reference-edge-control.tsx", import.meta.url), "utf8");
   const layer = readFileSync(new URL("../../components/solace-reference.tsx", import.meta.url), "utf8");
-  assert.match(table, /publishTableFaces\(/);
+  const surface = readFileSync(new URL("./reference-surface.ts", import.meta.url), "utf8");
+  const publish = table.slice(table.indexOf("publishTableFaces(spreadLive"), table.indexOf("const singleMark"));
+  assert.equal(publish.includes("down"), false);
+  assert.match(publish, /item\.face === "up"/);
+  assert.match(spread, /item\.face === "up"/);
+  assert.equal(spread.slice(spread.indexOf("const edge"), spread.indexOf("const deliverGate")).includes("down"), false);
   assert.match(table, /data-reference-edge=\{marked \? "true" : undefined\}/);
   assert.match(table, /boxShadow: "0 0 0 2px currentColor"/);
   assert.match(table, /if \(event\.detail !== 0\) return/);
   assert.match(spread, /data-reference-edge=\{marked \? "true" : undefined\}/);
   assert.match(spread, /Flip first card/);
-  assert.equal(spread.includes("referenceEdge"), true);
+  assert.equal(control.includes("face down"), false);
+  assert.equal(control.includes("sealed"), false);
   assert.equal(control.includes(".focus("), false);
   assert.equal(control.includes("flip("), false);
-  assert.match(layer, /ReferenceEdgeControl/);
   assert.match(control, /Mark the matching card/);
   assert.match(control, /stays beside the table/);
+  assert.match(layer, /ReferenceEdgeControl/);
+  assert.match(surface, /resetTableFaces\(\)/);
 });

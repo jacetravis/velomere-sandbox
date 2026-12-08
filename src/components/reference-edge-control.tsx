@@ -6,7 +6,6 @@ import { peekReference, setReferenceEdge, subscribeReference } from "@/lib/solac
 
 export function referenceEdgeNote(status: EdgeDecision["status"]) {
   if (status === "mark") return "The matching face-up card is outlined.";
-  if (status === "sealed") return "That card is face down. It stays sealed.";
   if (status === "ambiguous") return "More than one face-up card matches. None is outlined.";
   if (status === "beside") return "That card is not face up on this table. It stays beside the table.";
   return "";
@@ -29,7 +28,7 @@ export function ReferenceEdgeControl() {
       >
         {surface.edgeArmed ? "Hide the matching edge" : "Mark the matching card"}
       </button>
-      {note ? <p className="text-[10px] leading-tight text-subtle">{note}</p> : null}
+      {note ? <p data-edge-note="" className="text-[10px] leading-tight text-subtle">{note}</p> : null}
     </div>
   );
 }
