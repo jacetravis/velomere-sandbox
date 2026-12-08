@@ -22,3 +22,12 @@ export function nextLayoutPoint(index: number) {
     y: clampLayout(0.28 + row * 0.18),
   };
 }
+
+export function editorAddPoint(layoutFirst: boolean, count: number) {
+  return layoutFirst ? nextLayoutPoint(count) : { x: 0.5, y: 0.5 };
+}
+
+/** Layout-first numbers stay on the board. An existing spread keeps the typed 0–1 value. */
+export function editorNumber(layoutFirst: boolean, value: number) {
+  return layoutFirst ? clampLayout(value) : value;
+}

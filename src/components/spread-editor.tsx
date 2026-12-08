@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { newCustomSpread, renumber, useSpreads } from "@/lib/spreads/store";
-import { clampLayout, nextLayoutPoint } from "@/lib/spreads/layout-first";
+import { editorAddPoint, editorNumber } from "@/lib/spreads/layout-first";
 import { readWriteFailure } from "@/lib/storage-notice";
 import type { QuarterTurn, SpreadDefinition, SpreadPosition } from "@/lib/spreads/engine";
 
@@ -22,6 +22,7 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
   const saveSpread = useSpreads((s) => s.saveSpread);
   const [draft, setDraft] = useState<SpreadDefinition | null>(() => (layoutFirst ? newCustomSpread() : source ? structuredClone(source) : null));
   const [selected, setSelected] = useState(draft?.positions[0]?.id ?? "");
+  const [seenId, setSeenId] = useState(spreadId);
   const [dirty, setDirty] = useState(false);
   const [saveNote, setSaveNote] = useState<"idle" | "saved" | "failed" | "quota">("idle");
   const saveLock = useRef(false);
@@ -37,6 +38,17 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
     enableBeforeUnload: blockUnload,
     disabled: !dirty,
   });
+  if (spreadId !== seenId) {
+    const next = spreadId === "new" ? newCustomSpread() : source ? structuredClone(source) : null;
+    setSeenId(spreadId);
+    setDraft(next);
+    setSelected(next?.positions[0]?.id ?? "");
+    setDirty(false);
+    dirtyRef.current = false;
+    past.current = [];
+    future.current = [];
+    setSaveNote("idle");
+  }
   if (!draft) {
     return (
       <AppShell>
@@ -132,13 +144,13 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
         positions={draft.positions}
         selectedId={selectedPosition?.id ?? ""}
         onSelect={setSelected}
-        onMove={(id, x, y) => patchPosition(id, { x: clampLayout(x), y: clampLayout(y) })}
+        onMove={(id, x, y) => patchPosition(id, { x: editorNumber(layoutFirst, x), y: editorNumber(layoutFirst, y) })}
       />
       <p className="mt-2 text-xs text-subtle">Tap a position, then tap the board to place it, or use the move buttons and arrow keys. On the reading table the layout opens to the edges, and every card keeps one scale. The face-down stack can be dragged.</p>
       {layoutFirst ? fields : null}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button type="button" variant="secondary" onClick={() => {
-          const spot = nextLayoutPoint(draft.positions.length);
+          const spot = editorAddPoint(layoutFirst, draft.positions.length);
           const position = {
             ...draft.positions[0],
             id: crypto.randomUUID(),
@@ -168,11 +180,11 @@ export function SpreadEditor({ spreadId }: { spreadId: string }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="pos-x">X</Label>
-              <Input id="pos-x" type="number" min={0.08} max={0.92} step={0.01} value={selectedPosition.x} onChange={(event) => patchPosition(selectedPosition.id, { x: clampLayout(Number(event.target.value)) })} />
+              <Input id="pos-x" type="number" min={layoutFirst ? 0.08 : 0} max={layoutFirst ? 0.92 : 1} step={0.01} value={selectedPosition.x} onChange={(event) => patchPosition(selectedPosition.id, { x: editorNumber(layoutFirst, Number(event.target.value)) })} />
             </div>
             <div>
               <Label htmlFor="pos-y">Y</Label>
-              <Input id="pos-y" type="number" min={0.08} max={0.92} step={0.01} value={selectedPosition.y} onChange={(event) => patchPosition(selectedPosition.id, { y: clampLayout(Number(event.target.value)) })} />
+              <Input id="pos-y" type="number" min={layoutFirst ? 0.08 : 0} max={layoutFirst ? 0.92 : 1} step={0.01} value={selectedPosition.y} onChange={(event) => patchPosition(selectedPosition.id, { y: editorNumber(layoutFirst, Number(event.target.value)) })} />
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
