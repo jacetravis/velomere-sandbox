@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ChatWithSolace, WhenAi } from "@/components/entry-links";
 import { CardMeaningBlocks, SourceProvenanceNote, UserNoteField } from "@/components/card-detail-text";
+import { PrivateMargin } from "@/components/private-margin";
 import { MeaningText } from "@/components/meaning-text";
 import { ArtZoom } from "@/components/art-zoom";
 import { TarotCardFace, VelomereBorder, cardImageSrc } from "@/components/tarot-card";
@@ -285,6 +286,15 @@ function SpreadCardRead({ card, position }: { card: Assignment; position: Spread
             text: card.physicalAngle === 180 ? card.reversed : card.physicalAngle === 0 ? card.upright : null,
           }}
         />
+        {card.face === "up" ? (
+          <PrivateMargin
+            readerId={user?.id ?? "local"}
+            face="up"
+            deckId={card.deckId}
+            cardId={card.cardId}
+            cardTitle={card.cardName}
+          />
+        ) : null}
       </div>
       {zoom ? (
         <ArtZoom

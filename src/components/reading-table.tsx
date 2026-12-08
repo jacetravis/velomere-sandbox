@@ -33,6 +33,7 @@ import { seatsFromVisible } from "@/lib/spreads/ghost-table";
 import { GhostRehearsal } from "@/components/ghost-rehearsal";
 import { seatsFromTable } from "@/lib/journal/reading-pause";
 import { ReadingPause } from "@/components/reading-pause";
+import { PrivateMargin } from "@/components/private-margin";
 import { ZoneCue } from "@/components/zone-cue";
 import { PhysicalShuffleMotion, type PicturedScene } from "@/components/physical-shuffle-motion";
 import { zoneCue } from "@/lib/physical-deck/zone-cues";
@@ -2450,6 +2451,13 @@ export function ReadingTable() {
                                 text: drawn.orientation === "reversed" ? drawn.card.reversed : drawn.card.upright,
                                 url: drawn.card.learnUrl,
                               }}
+                            />
+                            <PrivateMargin
+                              readerId={user?.id ?? "local"}
+                              face="up"
+                              deckId={active?.id ?? activeDeckId ?? 0}
+                              cardId={drawn.card.id}
+                              cardTitle={drawn.card.name}
                             />
                           </>
                         );
