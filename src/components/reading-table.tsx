@@ -71,6 +71,8 @@ import { captureSpread } from "@/lib/physical-deck/spread-record";
 import { displayedTableReading, resumeTableReading, tableLaysReading } from "@/lib/physical-deck/table-reading";
 import { catalogPileOrder, deckHistoryOn } from "@/lib/physical-deck/catalog-order";
 import { canonCardText, liftedSingleFace } from "@/lib/solace/shown-face";
+import { publishTableFaces, referenceEdge } from "@/lib/solace/reference-edge";
+import { peekReference, subscribeReference } from "@/lib/solace/reference-surface";
 import { waitingSheets } from "@/lib/physical-deck/waiting-stack";
 import { edgeLook, paperTone, sheetLean } from "@/lib/cards/edge";
 import { cardFrame } from "@/lib/cards/shape";
@@ -1548,6 +1550,36 @@ export function ReadingTable() {
   const spreadLive = displayed.session;
   const spreadSize = displayed.spread?.positions.length ?? 1;
   const spreadLaid = tableLaysReading(displayed);
+  const referenceSurface = useSyncExternalStore(subscribeReference, peekReference, peekReference);
+  useEffect(() => {
+    const deckKey = String(active?.id ?? activeDeckId ?? "");
+    if (spreadLaid && spreadLive) {
+      publishTableFaces(spreadLive.assignments.filter((item) => item.location === "table").map((item) => ({
+        deckId: String(item.deckId),
+        cardId: String(item.cardId),
+        face: item.face === "up" ? "up" as const : "down" as const,
+        location: "table" as const,
+      })));
+      return;
+    }
+    if (drawn && deckKey) {
+      publishTableFaces([{
+        deckId: deckKey,
+        cardId: String(drawn.card.id),
+        face: flipped ? "up" : "down",
+        location: "table",
+      }]);
+      return;
+    }
+    publishTableFaces([]);
+  }, [spreadLaid, spreadLive, drawn, flipped, active?.id, activeDeckId]);
+  useEffect(() => () => publishTableFaces([]), []);
+  const singleMark = Boolean(!spreadLaid && drawn && flipped && referenceEdge(referenceSurface.shown, [{
+    deckId: String(active?.id ?? activeDeckId ?? ""),
+    cardId: String(drawn.card.id),
+    face: "up",
+    location: "table",
+  }], referenceSurface.edgeArmed).status === "mark");
   const [shareTable, setShareTable] = useState(false);
   useEffect(() => {
     const sync = () => setShareTable(readingContextEnabled(user?.id ?? null));
@@ -1910,6 +1942,7 @@ export function ReadingTable() {
             </div>
           ) : drawn ? (
             <DrawnFace
+              marked={singleMark}
               onReturn={putBack}
               onHold={() => {
                 if (flipped) setZoomOpen(true);
@@ -3334,10 +3367,12 @@ export function DrawnFace({
   children,
   onReturn,
   onHold,
+  marked = false,
 }: {
   children: ReactNode;
   onReturn: () => void;
   onHold: () => void;
+  marked?: boolean;
 }) {
   const press = useRef<{ x: number; y: number; moved: boolean; held: boolean; timer: number } | null>(null);
   const gate = useRef(false);
@@ -3365,6 +3400,8 @@ export function DrawnFace({
       type="button"
       className="card-return relative touch-none"
       data-return-card=""
+      data-reference-edge={marked ? "true" : undefined}
+      style={marked ? { boxShadow: "0 0 0 2px currentColor" } : undefined}
       aria-label="Return this card to the deck"
       onPointerDown={(event) => {
         if (event.button !== 0) return;

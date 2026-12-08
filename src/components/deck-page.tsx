@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { ArtZoom } from "@/components/art-zoom";
 import { DeckGeometryDetails, useDeckCardGeometry } from "@/components/deck-geometry";
+import { DeckComparison } from "@/components/deck-comparison";
 import { DeckSuits, cardSequence } from "@/components/deck-suits";
 import { ChatWithSolace, ConsentLine } from "@/components/entry-links";
 import { FilePicker } from "@/components/file-picker";
@@ -1503,6 +1504,33 @@ export function DeckPage({ deckId, focusCardId }: any) {
                 showing={deckGeometry.showing}
                 buttonRef={geometryReturnRef}
                 onToggle={() => deckGeometry.setShowing(!deckGeometry.showing)}
+              />
+            ) : null}
+            {previewCard.id > 0 ? (
+              <DeckComparison
+                left={{
+                  deckId: String(deckId),
+                  cardId: String(previewCard.id),
+                  deckName: deck?.name ?? "",
+                  source: "Stored card text",
+                  name: previewCard.name ?? "",
+                  upright: previewCard.upright ?? "",
+                  reversed: previewCard.reversed ?? "",
+                }}
+                decks={(decks ?? []).map((item: { id: number; name?: string }) => ({ id: String(item.id), name: item.name ?? "" }))}
+                loadDeck={async (id) => {
+                  const rows = String(deckId) === id ? (cards ?? []) : await listCards({ data: { deckId: Number(id) } });
+                  const name = (decks ?? []).find((item: { id: number; name?: string }) => String(item.id) === id)?.name ?? "";
+                  return rows.map((card: { id: number; name?: string; upright?: string; reversed?: string }) => ({
+                    deckId: id,
+                    cardId: String(card.id),
+                    deckName: name,
+                    source: "Stored card text",
+                    name: card.name ?? "",
+                    upright: card.upright ?? "",
+                    reversed: card.reversed ?? "",
+                  }));
+                }}
               />
             ) : null}
             <ArtworkSourceNote

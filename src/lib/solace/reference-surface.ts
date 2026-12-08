@@ -12,13 +12,14 @@ type Surface = {
   shown: ReferenceOffer | null;
   pending: ReferenceOffer | null;
   detail: boolean;
+  edgeArmed: boolean;
   dismissed: Set<string>;
 };
 
 const listeners = new Set<() => void>();
 
 function empty(accountId: string | null = null): Surface {
-  return { accountId, conversationId: null, shown: null, pending: null, detail: false, dismissed: new Set() };
+  return { accountId, conversationId: null, shown: null, pending: null, detail: false, edgeArmed: false, dismissed: new Set() };
 }
 
 let surface: Surface = empty();
@@ -49,7 +50,7 @@ export function bindReferenceAccount(accountId: string | null) {
 
 export function bindReferenceConversation(conversationId: string | null) {
   if (surface.conversationId === conversationId) return;
-  surface = { ...surface, conversationId, shown: null, pending: null, detail: false };
+  surface = { ...surface, conversationId, shown: null, pending: null, detail: false, edgeArmed: false };
   emit();
 }
 
@@ -64,7 +65,7 @@ export function offerReference(offer: ReferenceOffer) {
     emit();
     return "deferred" as const;
   }
-  surface = { ...surface, shown: offer, pending: null };
+  surface = { ...surface, shown: offer, pending: null, edgeArmed: false };
   emit();
   return "shown" as const;
 }
@@ -77,14 +78,14 @@ export function openReferenceDetail() {
 
 export function closeReferenceDetail() {
   const pending = surface.pending && current(surface.pending) ? surface.pending : null;
-  surface = { ...surface, shown: pending ?? surface.shown, pending: null, detail: false };
+  surface = { ...surface, shown: pending ?? surface.shown, pending: null, detail: false, edgeArmed: pending ? false : surface.edgeArmed };
   emit();
 }
 
 export function dismissReference() {
   if (surface.shown) surface.dismissed.add(surface.shown.replyKey);
   if (surface.pending) surface.dismissed.add(surface.pending.replyKey);
-  surface = { ...surface, shown: null, pending: null, detail: false };
+  surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false };
   emit();
 }
 
@@ -95,6 +96,12 @@ export function restoreReferenceFocus(event: { preventDefault(): void }, opener:
 }
 
 export function clearReference() {
-  surface = { ...surface, shown: null, pending: null, detail: false };
+  surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false };
+  emit();
+}
+
+export function setReferenceEdge(armed: boolean) {
+  if (!surface.shown) return;
+  surface = { ...surface, edgeArmed: armed };
   emit();
 }

@@ -11,6 +11,7 @@ import { meaningFingerprint, readingForArt } from "./art-meaning.mjs";
 import { compileCodexManifest, legendOf, renderCodexOverlay } from "./codex-glyphs.mjs";
 import { clampFreedom, DEFAULT_INTERPRETIVE_FREEDOM, freedomDescription } from "./interpretive-freedom.mjs";
 import { companionAssetUrl } from "../cards/artwork-source.mjs";
+import { geometryFeatures } from "../cards/geometry-features.mjs";
 const STYLES = ENCOUNTER_STYLES;
 const PLATE = DEFAULT_ENCOUNTER_STYLE;
 const ENGINE_VERSION = "velomere-encounter-v17.1";
@@ -1954,6 +1955,7 @@ export async function geometryForDeckCard(sql, ownerId, cardId) {
     companionUrl: companionAssetUrl(role, row.render_id, row.image_url),
     sceneHash: row.scene_hash,
     joins: Array.isArray(snapshot.geometry?.joins) ? snapshot.geometry.joins.length : null,
+    features: geometryFeatures(snapshot.geometry),
   };
 }
 

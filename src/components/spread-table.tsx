@@ -32,6 +32,8 @@ import { noteMap, readNoteBase, reconcileSpreadNotes, writeNoteBase, type NoteMa
 import { cardSitting } from "@/lib/solace/sitting";
 import { prepareSpreadContext } from "@/lib/solace/spread-context";
 import { useSolace } from "@/lib/solace/store";
+import { peekReference, subscribeReference } from "@/lib/solace/reference-surface";
+import { referenceEdge } from "@/lib/solace/reference-edge";
 
 function meaningFor(angle: number, upright: string, reversed: string) {
   if (angle === 180) return reversed.trim() ? reversed : "This deck has no separate reversed meaning for this card.";
@@ -681,6 +683,17 @@ export function SpreadLay({
   });
   const pileRef = useRef(pile);
   const dragRef = useRef<{ pointer: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const reference = useSyncExternalStore(subscribeReference, peekReference, peekReference);
+  const edge = referenceEdge(
+    reference.shown,
+    session.assignments.filter((item) => item.location === "table").map((item) => ({
+      deckId: String(item.deckId),
+      cardId: String(item.cardId),
+      face: item.face === "up" ? "up" as const : "down" as const,
+      location: "table" as const,
+    })),
+    reference.edgeArmed,
+  );
   const deliverGate = useRef(false);
   const placed = useMemo(() => expandedPositions(session.spread.positions), [session.spread]);
   const flip = useSpreads((s) => s.flip);
@@ -826,6 +839,7 @@ export function SpreadLay({
         const liftIndex = lifted?.indexOf(slot.position.order) ?? -1;
         const shift = liftIndex < 0 ? "" : ` translate(${(liftIndex - ((lifted?.length ?? 1) - 1) / 2) * 42}px, -52px) scale(1.08)`;
         const facing = slot.visual === "revealed_face_up" ? facingLabel(slot.revealed?.physicalAngle) : null;
+        const marked = edge.status === "mark" && slot.visual === "revealed_face_up" && String(slot.revealed?.deckId) === edge.deckId && String(slot.revealed?.cardId) === edge.cardId;
         return (
         <div key={slot.position.id} className="absolute" style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%`, zIndex: liftIndex >= 0 ? 70 + liftIndex : slot.position.zIndex, pointerEvents: slot.visual === "ghost" ? "none" : "auto", transform: `translate(-50%, -50%)${shift}`, transition: "transform 280ms var(--ease-smooth-out)", visibility: travel?.order === slot.position.order || (arriving && slot.position.order === 1) ? "hidden" : "visible" }}>
           <div className="relative" style={{ ...cardStyle, rotate: `${spot.rotationDeg}deg` }}>
@@ -833,9 +847,10 @@ export function SpreadLay({
             <button
               type="button"
               data-spread-order={slot.position.order}
+              data-reference-edge={marked ? "true" : undefined}
               aria-label={slot.visual === "first_face_down" ? "Flip first card" : `${slot.revealed?.cardName}, ${facing}`}
               className="spread-key relative z-10 block w-full leading-none"
-              style={{ borderRadius: shape.radius }}
+              style={{ borderRadius: shape.radius, boxShadow: marked ? "0 0 0 2px currentColor" : undefined }}
               onClick={() => {
                 if (skipClick.current) {
                   skipClick.current = false;

@@ -29,6 +29,7 @@ import {
   subscribeReference,
   type ReferenceOffer,
 } from "@/lib/solace/reference-surface";
+import { ReferenceEdgeControl } from "@/components/reference-edge-control";
 import { journalAccess, journalAccountVerified } from "@/lib/solace/speech";
 import { useSolace } from "@/lib/solace/store";
 
@@ -186,6 +187,7 @@ export function SolaceReferenceLayer() {
               <p className="text-[10px] leading-tight text-subtle">{shown.deckName}</p>
               <p className="text-[10px] leading-tight text-subtle">Deck {shown.deckId} · Card {shown.cardId}</p>
             </div>
+            {viewing ? null : <ReferenceEdgeControl />}
             <p className="sr-only">{roleText}</p>
           </div>
         </div>,
@@ -341,6 +343,7 @@ function ReferenceDetail({
           </ul>
         </div>
         <DialogFooter>
+          {offer ? <ReferenceEdgeControl /> : null}
           <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
           <Button type="button" variant="secondary" onClick={onDismiss}>Dismiss reference</Button>
         </DialogFooter>
