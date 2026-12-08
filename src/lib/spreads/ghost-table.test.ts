@@ -87,10 +87,15 @@ test("the reader entry calls the rehearsal actions, and this file does not mount
   assert.match(view, /Discard/);
   assert.match(view, /data-rehearsal="ghost"/);
   assert.match(view, /type: "pick"/);
-  assert.match(view, /type: "place"/);
   assert.match(view, /type: "step"/);
   assert.match(view, /type: "cancel"/);
-  assert.match(view, /setRehearsal\(\(current\) => dismissGhost\(current, watch\)\)/);
+  assert.match(view, /if \(watch !== seenWatch\)/);
+  assert.match(view, /setRehearsal\(dismissGhost\(rehearsal, watch\)\)/);
+  assert.match(view, /rehearsal && rehearsal\.watch === watch/);
+  assert.equal(view.includes("skipClick"), false);
+  assert.equal(view.includes("onPointerDown"), false);
+  assert.equal(view.includes("elementFromPoint"), false);
+  assert.equal(view.includes("useEffect"), false);
   assert.match(table, /<GhostRehearsal watch=\{ghostWatch\}/);
   assert.match(table, /name: flipped \? drawn\.card\.name : ""/);
   assert.equal(view.includes("Apply"), false);

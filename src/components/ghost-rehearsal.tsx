@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { dismissGhost, openGhostRehearsal, rehearseGhost, type GhostRehearsal, type GhostSeat } from "@/lib/spreads/ghost-table";
 
 function seatText(seat: GhostSeat) {
@@ -19,8 +19,6 @@ export function GhostRehearsalOpen({
   onRehearse: (next: GhostRehearsal | null) => void;
   onDiscard: () => void;
 }) {
-  const drag = useRef<{ key: string; x: number; y: number } | null>(null);
-  const skipClick = useRef(false);
   const picked = rehearsal.seats.find((seat) => seat.key === rehearsal.picked) ?? null;
   return (
     <section
@@ -56,27 +54,7 @@ export function GhostRehearsalOpen({
                 data-ghost-seat={seat.key}
                 aria-pressed={rehearsal.picked === seat.key}
                 className="w-full rounded-xl border border-dashed border-fg/30 px-3 py-2 text-left text-sm"
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return;
-                  drag.current = { key: seat.key, x: event.clientX, y: event.clientY };
-                }}
-                onPointerUp={(event) => {
-                  const from = drag.current;
-                  drag.current = null;
-                  if (!from || Math.hypot(event.clientX - from.x, event.clientY - from.y) <= 8) return;
-                  const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-ghost-seat]");
-                  const to = hit?.getAttribute("data-ghost-seat");
-                  if (!to || to === from.key) return;
-                  skipClick.current = true;
-                  onRehearse(rehearseGhost(rehearsal, { type: "place", from: from.key, to }));
-                }}
-                onClick={() => {
-                  if (skipClick.current) {
-                    skipClick.current = false;
-                    return;
-                  }
-                  onRehearse(rehearseGhost(rehearsal, { type: "pick", key: seat.key }));
-                }}
+                onClick={() => onRehearse(rehearseGhost(rehearsal, { type: "pick", key: seat.key }))}
               >
                 <span className="block text-xs text-subtle">{seat.order}. {seat.label}</span>
                 <span className="block">{seatText(seat)}</span>
@@ -102,10 +80,13 @@ export function GhostRehearsal({
   seats: readonly GhostSeat[];
 }) {
   const [rehearsal, setRehearsal] = useState<GhostRehearsal | null>(null);
-  useEffect(() => {
-    setRehearsal((current) => dismissGhost(current, watch));
-  }, [watch]);
-  if (!rehearsal) {
+  const [seenWatch, setSeenWatch] = useState(watch);
+  if (watch !== seenWatch) {
+    setSeenWatch(watch);
+    setRehearsal(dismissGhost(rehearsal, watch));
+  }
+  const shown = rehearsal && rehearsal.watch === watch ? rehearsal : null;
+  if (!shown) {
     return (
       <button
         type="button"
@@ -118,7 +99,7 @@ export function GhostRehearsal({
   }
   return (
     <GhostRehearsalOpen
-      rehearsal={rehearsal}
+      rehearsal={shown}
       onRehearse={setRehearsal}
       onDiscard={() => setRehearsal(null)}
     />
