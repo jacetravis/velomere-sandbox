@@ -29,6 +29,8 @@ import { CLEAR_READING } from "@/lib/clear-reading";
 import { clearFaceUpReading, publishFaceUpReading } from "@/lib/solace/reading-surface";
 import type { SpreadFace } from "@/lib/solace/reading-context";
 import { project } from "@/lib/spreads/engine";
+import { seatsFromVisible } from "@/lib/spreads/ghost-table";
+import { GhostRehearsal } from "@/components/ghost-rehearsal";
 import { ZoneCue } from "@/components/zone-cue";
 import { PhysicalShuffleMotion, type PicturedScene } from "@/components/physical-shuffle-motion";
 import { zoneCue } from "@/lib/physical-deck/zone-cues";
@@ -1779,6 +1781,30 @@ export function ReadingTable() {
     }, 860);
   }, [spreadLive, question]);
 
+  const ghostProjected = spreadLaid && spreadLive
+    ? project(spreadLive, spreadSize).positions.map((slot) => ({
+        key: slot.position.id,
+        label: slot.position.name,
+        order: slot.position.order,
+        visual: slot.visual,
+        title: slot.visual === "revealed_face_up" ? slot.revealed?.cardName ?? null : null,
+        angle: slot.visual === "revealed_face_up" ? slot.revealed?.physicalAngle ?? null : null,
+      }))
+    : null;
+  const ghostVisible = seatsFromVisible({
+    spreadLabel: spreadLive?.spread.name || displayed.spread?.name || "Table",
+    projected: ghostProjected,
+    single: ghostProjected || !drawn
+      ? null
+      : {
+          label: displayed.spread?.positions[0]?.name || "The card",
+          name: flipped ? drawn.card.name : "",
+          reversed: drawn.orientation === "reversed",
+          faceUp: flipped,
+        },
+  });
+  const ghostWatch = `${activeDeckId ?? "none"}:${spreadLive?.id ?? "none"}:${spreadLive?.version ?? 0}:${drawn?.card.id ?? "none"}:${flipped ? "up" : "down"}`;
+
   return (
     <AppShell>
       <div className="stagger-in flex w-full flex-col items-center">
@@ -2241,6 +2267,7 @@ export function ReadingTable() {
 
 
         <div className="mt-3 flex w-full max-w-md flex-col gap-2">
+          <GhostRehearsal watch={ghostWatch} spreadLabel={ghostVisible.spreadLabel} seats={ghostVisible.seats} />
           <div className="flex items-center gap-2">
             <Button type="button" variant="secondary" className="flex-1" onClick={clearTable}>
               {CLEAR_READING.label}
