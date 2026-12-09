@@ -5,6 +5,7 @@ import {
   bindReferenceAccount,
   bindReferenceConversation,
   clearReference,
+  correctReferenceEdge,
   offerReference,
   peekReference,
   resetReferenceSurface,
@@ -133,4 +134,37 @@ test("the table outline is optional and does not publish a concealed identity", 
   assert.match(control, /stays beside the table/);
   assert.match(layer, /ReferenceEdgeControl/);
   assert.match(surface, /resetTableFaces\(\)/);
+});
+
+test("reader correction only outlines one live face and preserves the original citation", () => {
+  resetReferenceSurface();
+  bindReferenceAccount(offer.accountId);
+  bindReferenceConversation(offer.conversationId);
+  const other = { deckId: "2", cardId: "22", cardName: "Harbor", face: "up", location: "table" } as const;
+  const sealed = { ...other, face: "down", cardName: "Hidden" } as const;
+  offerReference(offer);
+  publishTableFaces([sealed]);
+  assert.equal(correctReferenceEdge(offer, other), false);
+  assert.equal(JSON.stringify(peekTableFaces()).includes("Hidden"), false);
+  publishTableFaces([other, other]);
+  assert.equal(correctReferenceEdge(offer, other), false);
+  publishTableFaces([other]);
+  assert.equal(correctReferenceEdge(offer, other), true);
+  assert.deepEqual(peekReference().correctedEdge, { deckId: "2", cardId: "22" });
+  assert.equal(peekReference().shown, offer);
+  assert.equal(peekReference().edgeArmed, true);
+
+  publishTableFaces([sealed]);
+  assert.equal(peekReference().correctedEdge, null);
+  assert.equal(peekReference().edgeArmed, false);
+  assert.equal(peekReference().shown, offer);
+  const newer = { ...offer, replyKey: "newer" };
+  offerReference(newer);
+  publishTableFaces([other]);
+  assert.equal(correctReferenceEdge(offer, other), false);
+  assert.equal(correctReferenceEdge(newer, other), true);
+  bindReferenceAccount("other reader");
+  assert.equal(peekReference().correctedEdge, null);
+  assert.equal(correctReferenceEdge(newer, other), false);
+  resetReferenceSurface();
 });

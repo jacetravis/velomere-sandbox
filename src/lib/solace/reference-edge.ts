@@ -3,6 +3,7 @@
 export type FaceCard = {
   deckId: string;
   cardId: string;
+  cardName?: string;
   face: "up";
   location: "table";
 };
@@ -16,6 +17,7 @@ export type EdgeDecision =
 type FaceCandidate = {
   deckId?: string;
   cardId?: string;
+  cardName?: string;
   face?: string;
   location?: string;
 };
@@ -26,7 +28,8 @@ export function projectVisibleFaces(next: readonly FaceCandidate[]): FaceCard[] 
   for (const card of next) {
     if (card?.face !== "up" || card.location !== "table") continue;
     if (typeof card.deckId !== "string" || !card.deckId || typeof card.cardId !== "string" || !card.cardId) continue;
-    visible.push({ deckId: card.deckId, cardId: card.cardId, face: "up", location: "table" });
+    const cardName = typeof card.cardName === "string" ? card.cardName.trim() : "";
+    visible.push({ deckId: card.deckId, cardId: card.cardId, ...(cardName ? { cardName } : {}), face: "up", location: "table" });
   }
   return visible;
 }
@@ -49,7 +52,7 @@ const listeners = new Set<() => void>();
 
 export function publishTableFaces(next: readonly FaceCandidate[]) {
   const visible = projectVisibleFaces(next);
-  const key = visible.map((card) => `${card.deckId}:${card.cardId}:up:table`).join("|");
+  const key = visible.length ? JSON.stringify(visible) : "";
   if (key === faceKey) return;
   faceKey = key;
   faces = visible;

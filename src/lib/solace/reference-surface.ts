@@ -1,4 +1,4 @@
-import { resetTableFaces } from "@/lib/solace/reference-edge";
+import { peekTableFaces, referenceEdge, resetTableFaces, subscribeTableFaces } from "@/lib/solace/reference-edge";
 import type { AcceptedReference } from "@/lib/solace/reference-card";
 
 export type ReferenceOffer = AcceptedReference & {
@@ -14,13 +14,14 @@ type Surface = {
   pending: ReferenceOffer | null;
   detail: boolean;
   edgeArmed: boolean;
+  correctedEdge: { deckId: string; cardId: string } | null;
   dismissed: Set<string>;
 };
 
 const listeners = new Set<() => void>();
 
 function empty(accountId: string | null = null): Surface {
-  return { accountId, conversationId: null, shown: null, pending: null, detail: false, edgeArmed: false, dismissed: new Set() };
+  return { accountId, conversationId: null, shown: null, pending: null, detail: false, edgeArmed: false, correctedEdge: null, dismissed: new Set() };
 }
 
 let surface: Surface = empty();
@@ -53,7 +54,7 @@ export function bindReferenceAccount(accountId: string | null) {
 
 export function bindReferenceConversation(conversationId: string | null) {
   if (surface.conversationId === conversationId) return;
-  surface = { ...surface, conversationId, shown: null, pending: null, detail: false, edgeArmed: false };
+  surface = { ...surface, conversationId, shown: null, pending: null, detail: false, edgeArmed: false, correctedEdge: null };
   resetTableFaces();
   emit();
 }
@@ -69,7 +70,7 @@ export function offerReference(offer: ReferenceOffer) {
     emit();
     return "deferred" as const;
   }
-  surface = { ...surface, shown: offer, pending: null, edgeArmed: false };
+  surface = { ...surface, shown: offer, pending: null, edgeArmed: false, correctedEdge: null };
   emit();
   return "shown" as const;
 }
@@ -82,14 +83,14 @@ export function openReferenceDetail() {
 
 export function closeReferenceDetail() {
   const pending = surface.pending && current(surface.pending) ? surface.pending : null;
-  surface = { ...surface, shown: pending ?? surface.shown, pending: null, detail: false, edgeArmed: pending ? false : surface.edgeArmed };
+  surface = { ...surface, shown: pending ?? surface.shown, pending: null, detail: false, edgeArmed: pending ? false : surface.edgeArmed, correctedEdge: pending ? null : surface.correctedEdge };
   emit();
 }
 
 export function dismissReference() {
   if (surface.shown) surface.dismissed.add(surface.shown.replyKey);
   if (surface.pending) surface.dismissed.add(surface.pending.replyKey);
-  surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false };
+  surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false, correctedEdge: null };
   emit();
 }
 
@@ -100,7 +101,7 @@ export function restoreReferenceFocus(event: { preventDefault(): void }, opener:
 }
 
 export function clearReference() {
-  surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false };
+  surface = { ...surface, shown: null, pending: null, detail: false, edgeArmed: false, correctedEdge: null };
   resetTableFaces();
   emit();
 }
@@ -110,3 +111,22 @@ export function setReferenceEdge(armed: boolean) {
   surface = { ...surface, edgeArmed: armed };
   emit();
 }
+
+/** The reader may correct the visual target, not Solace's original citation or reply. */
+export function correctReferenceEdge(expected: ReferenceOffer, target: { deckId: string; cardId: string } | null) {
+  if (surface.shown !== expected || !current(expected)) return false;
+  if (target && referenceEdge(target, peekTableFaces(), true).status !== "mark") return false;
+  surface = {
+    ...surface,
+    correctedEdge: target && { deckId: target.deckId, cardId: target.cardId },
+    edgeArmed: Boolean(target) || surface.edgeArmed,
+  };
+  emit();
+  return true;
+}
+
+subscribeTableFaces(() => {
+  if (!surface.correctedEdge || referenceEdge(surface.correctedEdge, peekTableFaces(), true).status === "mark") return;
+  surface = { ...surface, correctedEdge: null, edgeArmed: false };
+  emit();
+});
