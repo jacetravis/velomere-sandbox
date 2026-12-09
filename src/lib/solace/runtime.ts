@@ -17,8 +17,21 @@ export class ConversationRuntime {
   busy = false;
   hearing = false;
   suspended = false;
-  handsFree = false;
-  speakReplies = true;
+  private wantsHandsFree = false;
+  private wantsSpeakReplies = true;
+  private quietTable = false;
+
+  get handsFree() {
+    return this.wantsHandsFree && !this.quietTable;
+  }
+
+  get speakReplies() {
+    return this.wantsSpeakReplies && !this.quietTable;
+  }
+
+  setQuietTable(on: boolean) {
+    this.quietTable = on;
+  }
   unread = false;
   micStarts = 0;
   speechStarts = 0;
@@ -27,11 +40,11 @@ export class ConversationRuntime {
   private settled = new Set<number>();
 
   setHandsFree(on: boolean) {
-    this.handsFree = on;
+    this.wantsHandsFree = on;
   }
 
   setSpeakReplies(on: boolean) {
-    this.speakReplies = on;
+    this.wantsSpeakReplies = on;
   }
 
   setAccount(id: string | null) {

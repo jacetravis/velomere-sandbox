@@ -131,3 +131,31 @@ test("account, consent, and conversation changes reject an older reply", () => {
   );
   assert.equal(ambientAwareness().table, null);
 });
+
+test("quiet table keeps explicit one-at-a-time sends without automatic voice or resuming", () => {
+  const runtime = new ConversationRuntime();
+  runtime.setAccount("reader");
+  runtime.setSurface("page");
+  runtime.setHandsFree(true);
+  runtime.setSpeakReplies(true);
+  runtime.setQuietTable(true);
+
+  // Changing the stored speech preference while quiet must not activate it.
+  runtime.setSpeakReplies(true);
+  assert.equal(runtime.handsFree, false);
+  assert.equal(runtime.speakReplies, false);
+  assert.equal(runtime.requestMic(true), "started", "manual dictation stays available");
+  const ticket = runtime.beginSend("One question", true, 1, "reading");
+  assert.ok(ticket);
+  assert.equal(runtime.beginSend("Duplicate", true, 1, "reading"), null);
+  assert.equal(runtime.finishSend({ ticket, liveGeneration: 1, allowed: true, accountId: "reader", conversationKey: "reading", ok: true }), "commit");
+  assert.equal(runtime.observeReply("quiet-reply"), "ignore");
+  assert.equal(runtime.allowResume(9, 9), false);
+  assert.equal(runtime.speechStarts, 0);
+
+  runtime.setQuietTable(false);
+  assert.equal(runtime.handsFree, true);
+  assert.equal(runtime.speakReplies, true);
+  assert.equal(runtime.observeReply("quiet-reply"), "ignore", "no retrospective playback");
+  assert.equal(runtime.observeReply("new-reply"), "speak");
+});
