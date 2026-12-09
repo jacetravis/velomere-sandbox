@@ -685,7 +685,7 @@ export function SpreadLay({
   const dragRef = useRef<{ pointer: number; ox: number; oy: number; moved: boolean } | null>(null);
   const reference = useSyncExternalStore(subscribeReference, peekReference, peekReference);
   const edge = referenceEdge(
-    reference.shown,
+    reference.correctedEdge ?? reference.shown,
     session.assignments.filter((item) => item.location === "table" && item.face === "up").map((item) => ({
       deckId: String(item.deckId),
       cardId: String(item.cardId),

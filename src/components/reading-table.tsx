@@ -33,6 +33,9 @@ import { seatsFromVisible } from "@/lib/spreads/ghost-table";
 import { GhostRehearsal } from "@/components/ghost-rehearsal";
 import { seatsFromTable } from "@/lib/journal/reading-pause";
 import { ReadingPause } from "@/components/reading-pause";
+import { CardNoteExport } from "@/components/card-note-export";
+import { TableForTwo } from "@/components/table-for-two";
+import type { CardNoteFace } from "@/lib/cards/card-note";
 import { PrivateMargin } from "@/components/private-margin";
 import { ZoneCue } from "@/components/zone-cue";
 import { PhysicalShuffleMotion, type PicturedScene } from "@/components/physical-shuffle-motion";
@@ -66,7 +69,7 @@ import { compileVisualPass } from "@/lib/physical-deck/visual/compile";
 import { compileCutVisual } from "@/lib/physical-deck/visual/cut";
 import { prefersReducedMotion } from "@/lib/physical-deck/visual/playback";
 import { interruptThickness, sampleThickness, thicknessFromPointer, type ThumbInterrupt } from "@/lib/physical-deck/motion/thickness";
-import { armHoldLanding, dropPacketLanding, playHoldLanding, primePacketLanding } from "@/lib/physical-deck/packet-landing";
+import { armHoldLanding, dropPacketLanding, landingSurface, playHoldLanding, primePacketLanding } from "@/lib/physical-deck/packet-landing";
 import { captureSpread } from "@/lib/physical-deck/spread-record";
 import { displayedTableReading, resumeTableReading, tableLaysReading } from "@/lib/physical-deck/table-reading";
 import { catalogPileOrder, deckHistoryOn } from "@/lib/physical-deck/catalog-order";
@@ -435,6 +438,12 @@ export function ReadingTable() {
   const [packetLanding, setPacketLanding] = useState(false);
   const packetLandingRef = useRef(false);
   packetLandingRef.current = packetLanding;
+  const [packetHaptic, setPacketHaptic] = useState(false);
+  const [hasHaptic, setHasHaptic] = useState(false);
+  useEffect(() => setHasHaptic(typeof window.navigator.vibrate === "function"), []);
+  const packetHapticRef = useRef(false);
+  packetHapticRef.current = packetHaptic;
+  const packetSurfaceRef = useRef(landingSurface(room.id));
   const [aim, setAim] = useState<number | null>(null);
   const [, setThicknessReturn] = useState(false);
   const runKind = useRef<"count" | "hold" | null>(null);
@@ -1056,7 +1065,11 @@ export function ReadingTable() {
       if (!holding.current) {
         const token = pass.token;
         passRef.current = null;
-        playHoldLanding(packetLandingRef.current, token);
+        playHoldLanding(packetLandingRef.current, token, {
+          surface: packetSurfaceRef.current,
+          haptic: packetHapticRef.current && !prefersReducedMotion(),
+          pulse: (duration) => window.navigator.vibrate?.(duration) ?? false,
+        });
         settleShuffle();
         return;
       }
@@ -1137,7 +1150,8 @@ export function ReadingTable() {
     lockedThickness.current = gripUsesThickness(animationChoice) ? sampleThickness(thicknessRef.current) : undefined;
     runKind.current = "hold";
     holding.current = true;
-    armHoldLanding(packetLandingRef.current, token);
+    packetSurfaceRef.current = landingSurface(room.id);
+    armHoldLanding(packetLandingRef.current || packetHapticRef.current, token);
     holdStarted.current = performance.now();
     setHeld(true);
     setWorked(true);
@@ -1557,6 +1571,7 @@ export function ReadingTable() {
       publishTableFaces(spreadLive.assignments.filter((item) => item.location === "table" && item.face === "up").map((item) => ({
         deckId: String(item.deckId),
         cardId: String(item.cardId),
+        cardName: item.cardName,
         face: "up" as const,
         location: "table" as const,
       })));
@@ -1566,6 +1581,7 @@ export function ReadingTable() {
       publishTableFaces([{
         deckId: deckKey,
         cardId: String(drawn.card.id),
+        cardName: drawn.card.name,
         face: "up",
         location: "table",
       }]);
@@ -1574,7 +1590,7 @@ export function ReadingTable() {
     publishTableFaces([]);
   }, [spreadLaid, spreadLive, drawn, flipped, active?.id, activeDeckId, referenceSurface.accountId, referenceSurface.conversationId, referenceSurface.shown]);
   useEffect(() => () => publishTableFaces([]), []);
-  const singleMark = Boolean(!spreadLaid && drawn && flipped && referenceEdge(referenceSurface.shown, [{
+  const singleMark = Boolean(!spreadLaid && drawn && flipped && referenceEdge(referenceSurface.correctedEdge ?? referenceSurface.shown, [{
     deckId: String(active?.id ?? activeDeckId ?? ""),
     cardId: String(drawn.card.id),
     face: "up",
@@ -1839,6 +1855,17 @@ export function ReadingTable() {
         },
   });
   const ghostWatch = `${activeDeckId ?? "none"}:${spreadLive?.id ?? "none"}:${spreadLive?.version ?? 0}:${drawn?.card.id ?? "none"}:${flipped ? "up" : "down"}`;
+  const cardNoteFaces: CardNoteFace[] = spreadLaid && spreadLive
+    ? spreadLive.assignments.filter((item) => item.location === "table" && item.face === "up").map((item) => ({
+        deckId: String(item.deckId),
+        cardId: String(item.cardId),
+        face: "up",
+        cardName: item.cardName,
+        deckName: item.deckName ?? "",
+      }))
+    : drawn && flipped && (active?.id ?? activeDeckId) != null
+      ? [{ deckId: String(active?.id ?? activeDeckId), cardId: String(drawn.card.id), face: "up", cardName: drawn.card.name, deckName: active?.name ?? "" }]
+      : [];
   const pauseSeats = seatsFromTable({
     assignments: spreadLaid && spreadLive
       ? spreadLive.assignments.filter((item) => item.location === "table").map((item) => {
@@ -2304,12 +2331,25 @@ export function ReadingTable() {
                 const next = !packetLanding;
                 packetLandingRef.current = next;
                 setPacketLanding(next);
-                if (!next) dropPacketLanding();
-                else primePacketLanding(true);
+                if (next) primePacketLanding(true);
+                else if (!packetHapticRef.current) dropPacketLanding();
               }}
             >
-              {packetLanding ? "Packet landing on. This session only." : "Packet landing off"}
+              {packetLanding ? "Landing sound on" : "Landing sound off"}
             </button>
+            {hasHaptic ? (
+              <button type="button" className="text-xs text-subtle underline-offset-2 hover:underline"
+                aria-pressed={packetHaptic}
+                onClick={() => {
+                  const next = !packetHapticRef.current;
+                  packetHapticRef.current = next;
+                  setPacketHaptic(next);
+                  if (!next && !packetLandingRef.current) dropPacketLanding();
+                }}>
+                {packetHaptic ? "Landing haptic on" : "Landing haptic off"}
+              </button>
+            ) : null}
+            {packetLanding || packetHaptic ? <span className="text-xs text-subtle">This session only.</span> : null}
             {slip?.landed ? (
               <p className="text-center text-xs text-subtle">A card slipped out. Tap it.</p>
             ) : null}
@@ -2329,6 +2369,8 @@ export function ReadingTable() {
 
         <div className="mt-3 flex w-full max-w-md flex-col gap-2">
           <GhostRehearsal watch={ghostWatch} spreadLabel={ghostVisible.spreadLabel} seats={ghostVisible.seats} />
+          {!isPending ? <CardNoteExport key={JSON.stringify([user?.id ?? null, ghostWatch])} faces={cardNoteFaces} /> : null}
+          {!isPending ? <TableForTwo key={JSON.stringify([user?.id ?? null, ghostWatch])} faces={cardNoteFaces} /> : null}
           <ReadingPause readerId={user?.id ?? "local"} spreadLabel={ghostVisible.spreadLabel} interpretation="" seats={pauseSeats} />
           <div className="flex items-center gap-2">
             <Button type="button" variant="secondary" className="flex-1" onClick={clearTable}>

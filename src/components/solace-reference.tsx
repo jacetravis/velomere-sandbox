@@ -342,8 +342,8 @@ function ReferenceDetail({
             })}
           </ul>
         </div>
+        {offer ? <ReferenceEdgeControl allowCorrection /> : null}
         <DialogFooter>
-          {offer ? <ReferenceEdgeControl /> : null}
           <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
           <Button type="button" variant="secondary" onClick={onDismiss}>Dismiss reference</Button>
         </DialogFooter>
