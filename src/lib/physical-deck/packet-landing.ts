@@ -1,5 +1,5 @@
 /**
- * One opt-in tick when a Hold to Shuffle picture settles.
+ * One optional sound and/or haptic when a Hold to Shuffle picture settles.
  * Off unless this session turns it on. Nothing is stored.
  * A missing or blocked audio context does not change the shuffle.
  */
@@ -30,6 +30,20 @@ type LandingNode = {
   Q: { value: number };
   buffer?: unknown;
 };
+
+export type LandingSurface = "paper" | "wood" | "stone";
+
+export function landingSurface(roomId: string): LandingSurface {
+  if (roomId === "scriptorium" || roomId === "atelier") return "wood";
+  if (["threshold", "moonwell", "glasshouse", "rite", "numen"].includes(roomId)) return "stone";
+  return "paper";
+}
+
+const surfaces = {
+  paper: { tone: 110, impact: 0.04, texture: 1400, brush: 0.10, pulse: 12 },
+  wood: { tone: 160, impact: 0.034, texture: 1050, brush: 0.075, pulse: 16 },
+  stone: { tone: 88, impact: 0.045, texture: 1750, brush: 0.055, pulse: 20 },
+} satisfies Record<LandingSurface, { tone: number; impact: number; texture: number; brush: number; pulse: number }>;
 
 export type LandingResult = "played" | "skipped" | "unavailable";
 
@@ -84,26 +98,42 @@ export function dropPacketLanding() {
   armed = null;
 }
 
-export function playHoldLanding(enabled: boolean, token: number): LandingResult {
-  if (enabled !== true || armed !== token || played === token) return "skipped";
+export function playHoldLanding(
+  enabled: boolean,
+  token: number,
+  options: { surface?: LandingSurface; haptic?: boolean; pulse?: (duration: number) => boolean } = {},
+): LandingResult {
+  if ((!enabled && !options.haptic) || armed !== token || played === token) return "skipped";
   played = token;
   armed = null;
-  try {
-    if (!context || context.state !== "running") return "unavailable";
-    startPacketLanding(context);
-    return "played";
-  } catch {
-    return "unavailable";
+  const surface = options.surface ?? "paper";
+  let playedCue = false;
+  if (options.haptic && options.pulse) {
+    try {
+      playedCue = options.pulse(surfaces[surface].pulse);
+    } catch {
+      // Vibration is optional and may be blocked by the device.
+    }
   }
+  if (enabled && context?.state === "running") {
+    try {
+      startPacketLanding(context, context.currentTime, surface);
+      playedCue = true;
+    } catch {
+      // Sound is independent of the optional haptic.
+    }
+  }
+  return playedCue ? "played" : "unavailable";
 }
 
-export function startPacketLanding(target: LandingContext, now = target.currentTime) {
+export function startPacketLanding(target: LandingContext, now = target.currentTime, surface: LandingSurface = "paper") {
+  const profile = surfaces[surface];
   const tap = target.createOscillator();
   const tapGain = target.createGain();
   tap.type = "sine";
-  tap.frequency.value = 110;
+  tap.frequency.value = profile.tone;
   tapGain.gain.setValueAtTime(0.0001, now);
-  tapGain.gain.exponentialRampToValueAtTime(0.04, now + 0.006);
+  tapGain.gain.exponentialRampToValueAtTime(profile.impact, now + 0.006);
   tapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
   tap.connect(tapGain);
   tapGain.connect(target.destination);
@@ -124,9 +154,9 @@ export function startPacketLanding(target: LandingContext, now = target.currentT
   const paperGain = target.createGain();
   paper.buffer = buffer;
   filter.type = "bandpass";
-  filter.frequency.value = 1400;
+  filter.frequency.value = profile.texture;
   filter.Q.value = 0.6;
-  paperGain.gain.setValueAtTime(0.1, now);
+  paperGain.gain.setValueAtTime(profile.brush, now);
   paperGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
   paper.connect(filter);
   filter.connect(paperGain);

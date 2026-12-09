@@ -5,6 +5,7 @@ import {
   armHoldLanding,
   dropPacketLanding,
   holdSettleCue,
+  landingSurface,
   playHoldLanding,
   primePacketLanding,
   resetPacketLandingForTests,
@@ -145,13 +146,40 @@ test("the tick is a short paper tap and the table wires it only to a released ho
   assert.equal(finish.slice(finish.indexOf('pass.mode === "count"')).includes("playHoldLanding"), false);
   assert.equal(finish.slice(finish.indexOf("runHoldPass")).includes("playHoldLanding"), false);
   assert.equal(table.split("playHoldLanding(").length, 2);
-  assert.match(table, /const beginHold = \(\) => \{[\s\S]*?armHoldLanding\(packetLandingRef\.current, token\)/);
+  assert.match(table, /const beginHold = \(\) => \{[\s\S]*?armHoldLanding\(packetLandingRef\.current \|\| packetHapticRef\.current, token\)/);
   assert.match(table, /onPointerDown=\{[\s\S]*?primePacketLanding\(packetLandingRef\.current\)/);
   assert.match(table, /primePacketLanding\(packetLandingRef\.current\);\s*beginHold\(\)/);
   assert.match(table, /abandonPicture = \(\) => \{\s*dropPacketLanding\(\)/);
   assert.match(table, /bootKey\.current = identity;\s*motionGen\.current \+= 1;\s*dropPacketLanding\(\)/);
   assert.match(table, /return \(\) => \{\s*dropPacketLanding\(\);\s*noteTableReturnUnmounted\(\)/);
   assert.match(motion, /closed = true;[\s\S]*?animation\.cancel\(\)/);
-  assert.equal(table.includes("navigator.vibrate"), false);
+  assert.match(finish, /haptic: packetHapticRef\.current && !prefersReducedMotion\(\)/);
+  assert.equal(table.split("navigator.vibrate?.(").length, 2);
   assert.equal(table.includes('useState(false);\n  const packetLandingRef'), true);
+});
+
+test("room profiles differ; opting into haptic does not open audio or replay", () => {
+  assert.equal(landingSurface("firmament"), "paper");
+  assert.equal(landingSurface("scriptorium"), "wood");
+  assert.equal(landingSurface("rite"), "stone");
+  const audio = fakeContext();
+  resetPacketLandingForTests(audio);
+  const pulses: number[] = [];
+  const haptic = { surface: "stone" as const, haptic: true, pulse: (ms: number) => Boolean(pulses.push(ms)) };
+  armHoldLanding(true, 42);
+  assert.equal(playHoldLanding(false, 42, haptic), "played");
+  assert.deepEqual(pulses, [20]);
+  assert.equal(audio.events.length, 0);
+  assert.equal(playHoldLanding(false, 42, haptic), "skipped");
+  armHoldLanding(true, 43);
+  dropPacketLanding();
+  assert.equal(playHoldLanding(false, 43, haptic), "skipped");
+  assert.deepEqual(pulses, [20]);
+  armHoldLanding(true, 44);
+  assert.equal(playHoldLanding(true, 44, { surface: "wood" }), "played");
+  assert.deepEqual(audio.frequencies, [160]);
+  assert.deepEqual(pulses, [20]);
+  armHoldLanding(true, 45);
+  assert.equal(playHoldLanding(true, 45, { ...haptic, pulse: () => { throw new Error("blocked"); } }), "played");
+  assert.deepEqual(audio.frequencies, [160, 88]);
 });
