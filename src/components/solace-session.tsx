@@ -67,6 +67,9 @@ type SessionValue = {
   presence: PresenceMode;
   earStatus: string;
   speakReplies: boolean;
+  quietTable: boolean;
+  canToggleQuietTable: boolean;
+  toggleQuietTable: () => void;
   setSpeakReplies: (on: boolean) => void;
   canUndo: boolean;
   canSpeak: boolean;
@@ -127,6 +130,13 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
   const solaceChat = onSolace && !search?.draft && !search?.card;
   const messages = useSolace((state) => state.messages);
   const journalId = useSolace((state) => state.journalId);
+  const conversationId = useSolace((state) => state.conversationId);
+  const [quietScope, setQuietScope] = useState<string | null>(null);
+  const scope = ai && !isPending && user?.id ? JSON.stringify([user.id, conversationId]) : null;
+  const quietTable = scope !== null && scope === quietScope;
+  const quietTableRef = useRef(quietTable);
+  quietTableRef.current = quietTable;
+  if (quietScope !== null && quietScope !== scope) setQuietScope(null);
   const resumed = useSolace((state) => state.resumed);
   const vowAt = useSolace((state) => state.vowAt);
   const persistFault = useSolace((state) => state.persistFault);
@@ -225,6 +235,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
   const canSpeak = resumed === true || Boolean(vowAt);
   const held = ai && !setup ? bridge.current : null;
   const surface = solaceChat ? "page" : held === "page" ? "page" : panel || held === "compact" ? "compact" : "none";
+  runtime.setQuietTable(quietTable);
   runtime.setHandsFree(handsFree);
   runtime.setSpeakReplies(speakReplies);
 
@@ -244,6 +255,17 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     stopSpeaking();
     setHearing(false);
     setVoicing(false);
+  };
+
+  const toggleQuietTable = () => {
+    if (!scope || runtime.busy) return;
+    if (!quietTable) {
+      quietTableRef.current = true;
+      runtime.setQuietTable(true);
+      stopVoice();
+      setEarStatus("Quiet table");
+    } else setEarStatus("Idle");
+    setQuietScope(quietTable ? null : scope);
   };
 
   useEffect(() => {
@@ -561,7 +583,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
   const resumeListening = (token: number) => {
     window.clearTimeout(resumeTimer.current);
     resumeTimer.current = window.setTimeout(() => {
-      if (!runtime.allowResume(token, voiceGen.current)) return;
+      if (quietTableRef.current || !runtime.allowResume(token, voiceGen.current)) return;
       if (!mayResume({
         enabled: handsFreeEnabled(accountRef.current) && !runtime.suspended,
         token,
@@ -577,6 +599,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
   };
 
   const openEar = (manual: boolean) => {
+    if (!manual && quietTableRef.current) return;
     const stillHere = () => runtime.surface !== "none" || (runtime.handsFree && runtime.voiceOpen() && !runtime.suspended);
     if (runtime.requestMic(canSpeak && !document.hidden && (runtime.surface !== "none" || runtime.handsFree)) !== "started") return;
     releaseKeyboard();
@@ -589,7 +612,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
         if (voiceGen.current !== token || accountRef.current !== accountAtStart || !stillHere()) return;
         const combined = [prefixRef.current, text].filter(Boolean).join(" ").trim();
         writeDraft(combined);
-        if (!final || !combined) return;
+        if (!final || !combined || quietTableRef.current) return;
         void send(combined);
       },
       (reason) => {
@@ -608,7 +631,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
       () => voiceGen.current === token && accountRef.current === accountAtStart && (runtime.surface !== "none" || (runtime.handsFree && runtime.voiceOpen() && !runtime.suspended)) && !document.hidden,
       (phase) => {
         if (voiceGen.current !== token) return;
-        const next = phase.mode === "silence" ? `Sending in ${Math.max(0, phase.remainingMs / 1000).toFixed(1)}s` : "Listening";
+        const next = phase.mode === "silence" && !quietTableRef.current ? `Sending in ${Math.max(0, phase.remainingMs / 1000).toFixed(1)}s` : "Listening";
         setEarStatus((current) => (current === next ? current : next));
       },
     );
@@ -652,7 +675,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
   };
 
   const stopReading = (resume?: boolean) => {
-    const keepListening = resume ?? runtime.handsFree;
+    const keepListening = !quietTableRef.current && (resume ?? runtime.handsFree);
     cancelSpeech();
     if (!keepListening) {
       if (!runtime.hearing) setEarStatus("Idle");
@@ -1379,6 +1402,9 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
     presence,
     earStatus,
     speakReplies,
+    quietTable,
+    canToggleQuietTable: Boolean(scope),
+    toggleQuietTable,
     setSpeakReplies,
     canUndo,
     canSpeak,
@@ -1640,6 +1666,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
             left: Math.max(8, Math.min(shownBubble.x + anchorSize.width - 208, metrics.width - 216)),
           }}
         >
+          <button type="button" role="menuitemcheckbox" aria-checked={quietTable} disabled={sending || !scope} onClick={() => { toggleQuietTable(); setBubbleMenu(false); }}>Quiet table</button>
           <button type="button" role="menuitem" onClick={() => { setBubbleMenu(false); listen(); }}>{hearing ? "Pause listening" : "Speak"}</button>
           <label className="flex items-center justify-between gap-3">
             Read aloud
@@ -1704,6 +1731,7 @@ export function SolaceSessionProvider({ children }: { children: ReactNode }) {
           onPointerDown={() => setDimmed(false)}
         >
           <div className="solace-dock__handle" aria-hidden />
+          {quietTable ? <p className="px-3 py-1 text-xs text-subtle">Quiet table. Press Send when you want an answer.</p> : null}
           {persistFault ? <p className="px-3 py-1 text-xs text-red-300">{persistFault} This conversation is not stored on this device.</p> : null}
           {dockSpan === "voice" ? (
             <div className="solace-voice shrink-0">
@@ -1945,7 +1973,7 @@ function SolaceQuietNotes() {
     const hidden = document.hidden;
     const modal = document.querySelector("[role='dialog']") != null;
     const composing = session.typing || document.activeElement === session.boxRef.current;
-    const quiet = !ai || !readingOn || session.sending || session.hearing || session.voicing || session.housingDrag || composing || hidden || modal;
+    const quiet = session.quietTable || !ai || !readingOn || session.sending || session.hearing || session.voicing || session.housingDrag || composing || hidden || modal;
     if (settledKey !== faceKey || quiet) {
       setNote(null);
       setSuggestion(null);
@@ -1996,12 +2024,12 @@ function SolaceQuietNotes() {
     });
     proposalRef.current = proposal;
     setSuggestion(proposal?.text ?? null);
-  }, [accountId, ai, faceKey, peek.readingId, settledKey, rev, session.sending, session.hearing, session.voicing, session.housingDrag, session.typing, session.boxRef]);
+  }, [accountId, ai, faceKey, peek.readingId, settledKey, rev, session.sending, session.hearing, session.voicing, session.housingDrag, session.typing, session.boxRef, session.quietTable]);
 
   const composing = session.typing || (typeof document !== "undefined" && document.activeElement === session.boxRef.current);
   const showNote = Boolean(note) && observationsEnabled(accountId) && resonanceLookupEnabled(accountId) && readingContextEnabled(accountId);
   const showSuggestion = Boolean(suggestion) && suggestionsEnabled(accountId) && readingContextEnabled(accountId);
-  const blocked = !ai || session.sending || session.hearing || session.voicing || session.housingDrag || composing || (typeof document !== "undefined" && document.hidden);
+  const blocked = session.quietTable || !ai || session.sending || session.hearing || session.voicing || session.housingDrag || composing || (typeof document !== "undefined" && document.hidden);
   if (blocked || (!showNote && !showSuggestion)) return null;
   return (
     <QuietNoteRows
@@ -2370,6 +2398,8 @@ export function SolaceComposer({ variant }: { variant: "page" | "dock" }) {
             <button type="button" className="rounded-full border border-border px-3 py-1 text-sm text-fg/80 hover:text-fg disabled:opacity-40" disabled={(messages.length === 0 && !shared) || session.sending} onClick={session.askClear}>
               Clear the thread
             </button>
+            <button type="button" className="rounded-full border border-border px-3 py-1 text-sm" aria-pressed={session.quietTable} disabled={session.sending || !session.canToggleQuietTable} onClick={session.toggleQuietTable}>Quiet table</button>
+            {session.quietTable ? <span className="text-xs text-subtle">Press Send when you want an answer. No automatic listening, playback, or suggestions.</span> : null}
           </div>
         </>
       ) : null}
