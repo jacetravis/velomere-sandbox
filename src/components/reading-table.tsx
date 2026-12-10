@@ -38,7 +38,7 @@ import { TableForTwo } from "@/components/table-for-two";
 import type { CardNoteFace } from "@/lib/cards/card-note";
 import { PrivateMargin } from "@/components/private-margin";
 import { ZoneCue } from "@/components/zone-cue";
-import { PhysicalShuffleMotion, type PicturedScene } from "@/components/physical-shuffle-motion";
+import { PhysicalShuffleMotion, type LandingMotionClock, type PicturedScene } from "@/components/physical-shuffle-motion";
 import { zoneCue } from "@/lib/physical-deck/zone-cues";
 import { operationSequence } from "@/lib/physical-deck/operation-sequence";
 import {
@@ -69,7 +69,7 @@ import { compileVisualPass } from "@/lib/physical-deck/visual/compile";
 import { compileCutVisual } from "@/lib/physical-deck/visual/cut";
 import { prefersReducedMotion } from "@/lib/physical-deck/visual/playback";
 import { interruptThickness, sampleThickness, thicknessFromPointer, type ThumbInterrupt } from "@/lib/physical-deck/motion/thickness";
-import { armHoldLanding, dropPacketLanding, landingSurface, playHoldLanding, primePacketLanding } from "@/lib/physical-deck/packet-landing";
+import { armHoldLanding, dropPacketLanding, landingAdvanceWait, landingAdvanceWindow, landingSurface, playHoldLanding, primePacketLanding, startReleasedHoldSound } from "@/lib/physical-deck/packet-landing";
 import { captureSpread } from "@/lib/physical-deck/spread-record";
 import { displayedTableReading, resumeTableReading, tableLaysReading } from "@/lib/physical-deck/table-reading";
 import { catalogPileOrder, deckHistoryOn } from "@/lib/physical-deck/catalog-order";
@@ -432,12 +432,20 @@ export function ReadingTable() {
   const lockedThickness = useRef<number | undefined>(undefined);
   const countThickness = useRef<number | undefined>(undefined);
   const springToken = useRef(0);
-  const parkRef = useRef<(reason?: ThumbInterrupt) => void>(() => {});
+  const parkRef = useRef<(reason?: ThumbInterrupt, explicitRelease?: boolean) => void>(() => {});
   const thicknessTrack = useRef<HTMLDivElement>(null);
   const [packetThickness, setPacketThickness] = useState(0.5);
   const [packetLanding, setPacketLanding] = useState(false);
   const packetLandingRef = useRef(false);
   packetLandingRef.current = packetLanding;
+  const [advanceLanding, setAdvanceLanding] = useState(false);
+  const advanceLandingRef = useRef(false);
+  const landingClock = useRef<LandingMotionClock["current"]>(null);
+  const landingAdvanceTimer = useRef<number | null>(null);
+  const cancelLandingAdvance = () => {
+    if (landingAdvanceTimer.current !== null) window.clearTimeout(landingAdvanceTimer.current);
+    landingAdvanceTimer.current = null;
+  };
   const [packetHaptic, setPacketHaptic] = useState(false);
   const [hasHaptic, setHasHaptic] = useState(false);
   useEffect(() => setHasHaptic(typeof window.navigator.vibrate === "function"), []);
@@ -566,7 +574,7 @@ export function ReadingTable() {
     const lift = (event: PointerEvent) => {
       if (activePointer.current == null || event.pointerId !== activePointer.current) return;
       if (!holding.current && !thicknessDrag.current) return;
-      parkRef.current("release");
+      parkRef.current("release", true);
     };
     document.addEventListener("touchmove", block, { passive: false });
     window.addEventListener("pointerup", lift);
@@ -823,6 +831,7 @@ export function ReadingTable() {
       shuffleRun.current += 1;
       motionGen.current += 1;
       for (const id of shuffleTimers.current) window.clearTimeout(id);
+      cancelLandingAdvance();
     };
   }, []);
 
@@ -920,6 +929,7 @@ export function ReadingTable() {
 
   const abandonPicture = () => {
     dropPacketLanding();
+    cancelLandingAdvance();
     shuffleRun.current += 1;
     clearShuffle();
     motionGen.current += 1;
@@ -1056,6 +1066,7 @@ export function ReadingTable() {
 
   const finishScene = (generation: number) => {
     if (generation !== motionGen.current) return;
+    cancelLandingAdvance();
     const pass = passRef.current;
     if (!pass || pass.token !== shuffleRun.current) {
       setPlayback(null);
@@ -1065,6 +1076,7 @@ export function ReadingTable() {
       if (!holding.current) {
         const token = pass.token;
         passRef.current = null;
+        if (document.hidden) dropPacketLanding();
         playHoldLanding(packetLandingRef.current, token, {
           surface: packetSurfaceRef.current,
           haptic: packetHapticRef.current && !prefersReducedMotion(),
@@ -1272,8 +1284,36 @@ export function ReadingTable() {
     }
   };
 
-  const parkThickness = (reason: ThumbInterrupt = "release") => {
+  const scheduleLandingAdvance = () => {
+    const pass = passRef.current;
+    if (!packetLandingRef.current || !advanceLandingRef.current || prefersReducedMotion()
+      || pass?.mode !== "hold" || pass.token !== shuffleRun.current || document.hidden) return;
+    const generation = motionGen.current;
+    const token = pass.token;
+    const wait = landingAdvanceWait(landingClock.current?.(generation) ?? null);
+    if (wait === null) return;
+    const start = () => {
+      landingAdvanceTimer.current = null;
+      if (holding.current || document.hidden || prefersReducedMotion() || !packetLandingRef.current || !advanceLandingRef.current
+        || passRef.current !== pass || shuffleRun.current !== token || motionGen.current !== generation
+        || !landingAdvanceWindow(landingClock.current?.(generation) ?? null)) return;
+      startReleasedHoldSound(true, token, packetSurfaceRef.current);
+    };
+    if (wait > 0) landingAdvanceTimer.current = window.setTimeout(start, wait);
+    else start();
+  };
+
+  const parkThickness = (reason: ThumbInterrupt = "release", explicitRelease = false) => {
     const active = thicknessDrag.current || holding.current;
+    const finalRelease = active && explicitRelease && holding.current && !document.hidden;
+    cancelLandingAdvance();
+    if (finalRelease) {
+      // A touch gesture authorizes Web Audio on lift, before any animation
+      // timer or React effect. The disabled path never opens audio.
+      primePacketLanding(packetLandingRef.current);
+    } else if (active) {
+      dropPacketLanding();
+    }
     const pointerId = activePointer.current;
     const track = thicknessTrack.current;
     thicknessDrag.current = false;
@@ -1282,6 +1322,7 @@ export function ReadingTable() {
       try { track.releasePointerCapture(pointerId); } catch { /* The pointer already ended. */ }
     }
     endHold();
+    if (finalRelease) scheduleLandingAdvance();
     if (!active) return;
     const token = springToken.current + 1;
     springToken.current = token;
@@ -2018,6 +2059,7 @@ export function ReadingTable() {
               cutStyle={cutChoice}
               playback={playback}
               onPlaybackDone={finishScene}
+              landingClock={landingClock}
               onPreview={previewCut}
               onCut={cut}
               onTap={draw}
@@ -2240,7 +2282,7 @@ export function ReadingTable() {
                 }
                 if (activePointer.current != null && event.pointerId !== activePointer.current) return;
                 if (!thicknessDrag.current) return;
-                parkThickness("release");
+                parkThickness("release", true);
               }}
               onPointerCancel={(event) => {
                 const pending = pendingHold.current;
@@ -2289,7 +2331,7 @@ export function ReadingTable() {
               onKeyUp={(event) => {
                 if (event.key === " " || event.key === "Enter" || event.key === "Escape") {
                   event.preventDefault();
-                  parkThickness("key");
+                  parkThickness("key", event.key !== "Escape");
                 }
               }}
               onBlur={() => {
@@ -2332,11 +2374,26 @@ export function ReadingTable() {
                 packetLandingRef.current = next;
                 setPacketLanding(next);
                 if (next) primePacketLanding(true);
-                else if (!packetHapticRef.current) dropPacketLanding();
+                else {
+                  cancelLandingAdvance();
+                  if (!packetHapticRef.current) dropPacketLanding();
+                }
               }}
             >
               {packetLanding ? "Landing sound on" : "Landing sound off"}
             </button>
+            {packetLanding ? (
+              <button type="button" className="text-xs text-subtle underline-offset-2 hover:underline"
+                aria-pressed={advanceLanding}
+                onClick={() => {
+                  const next = !advanceLandingRef.current;
+                  advanceLandingRef.current = next;
+                  setAdvanceLanding(next);
+                  if (!next) cancelLandingAdvance();
+                }}>
+                {advanceLanding ? "Delayed sound compensation on" : "Advance delayed sound"}
+              </button>
+            ) : null}
             {hasHaptic ? (
               <button type="button" className="text-xs text-subtle underline-offset-2 hover:underline"
                 aria-pressed={packetHaptic}
@@ -3182,6 +3239,7 @@ export function DeckStack({
   cutStyle = "turn",
   playback = null,
   onPlaybackDone,
+  landingClock,
   onPreview,
   onCut,
   onTap,
@@ -3211,6 +3269,7 @@ export function DeckStack({
   cutStyle?: CutStyleId;
   playback?: { generation: number; scene: PicturedScene; reduced: boolean; rate?: number } | null;
   onPlaybackDone?: (generation: number) => void;
+  landingClock?: LandingMotionClock;
   onPreview: (ratio: number | null) => void;
   onCut: (ratio: number) => void;
   onTap: () => void;
@@ -3271,6 +3330,7 @@ export function DeckStack({
             thickness={thickness}
             rate={playback.rate ?? 1}
             onSettled={onPlaybackDone ?? (() => {})}
+            landingClock={landingClock}
           />
         ) : aiming ? (
           Array.from({ length: cards }, (_, index) => {

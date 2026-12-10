@@ -180,6 +180,8 @@ export function PacketFace({
   );
 }
 
+export type LandingMotionClock = { current: ((generation: number) => number | null) | null };
+
 export function PhysicalShuffleMotion({
   scene,
   generation,
@@ -192,6 +194,7 @@ export function PhysicalShuffleMotion({
   thickness = 75,
   rate = 1,
   onSettled,
+  landingClock,
 }: {
   scene: PicturedScene;
   generation: number;
@@ -204,6 +207,7 @@ export function PhysicalShuffleMotion({
   thickness?: number;
   rate?: number;
   onSettled: (generation: number) => void;
+  landingClock?: LandingMotionClock;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const settled = useRef(onSettled);
@@ -237,6 +241,20 @@ export function PhysicalShuffleMotion({
       return animation;
     });
     runningRef.current = running;
+    const readLandingClock = (expected: number) => {
+      if (closed || reduced || expected !== generation) return null;
+      let remaining = 0;
+      for (const animation of running) {
+        if (animation.playState === "idle" || animation.playState === "paused") return null;
+        const end = Number(animation.effect?.getComputedTiming().endTime ?? NaN);
+        const time = animation.currentTime;
+        const speed = animation.playbackRate;
+        if (!Number.isFinite(end) || typeof time !== "number" || !Number.isFinite(time) || !(speed > 0)) return null;
+        remaining = Math.max(remaining, (end - time) / speed);
+      }
+      return remaining > 0 ? remaining : null;
+    };
+    if (landingClock) landingClock.current = readLandingClock;
     const first = show.actors[0];
     const operation = scene.identity?.operationId ?? null;
     publish({
@@ -261,13 +279,14 @@ export function PhysicalShuffleMotion({
     finishTimer.current = window.setTimeout(finish, show.duration / pace + 32);
     return () => {
       closed = true;
+      if (landingClock?.current === readLandingClock) landingClock.current = null;
       if (finishTimer.current != null) window.clearTimeout(finishTimer.current);
       finishTimer.current = null;
       runningRef.current = [];
       for (const animation of running) animation.cancel();
       node.replaceChildren();
     };
-  }, [scene, generation, reduced, dir, thickness]);
+  }, [scene, generation, reduced, dir, thickness, landingClock]);
 
   useLayoutEffect(() => {
     const pace = paceOf(rate);
