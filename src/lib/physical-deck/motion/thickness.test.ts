@@ -58,7 +58,9 @@ test("the hold samples thickness apart from cut depth and parks on an interrupte
   const move = source.slice(source.indexOf("onPointerMove"), source.indexOf("onPointerUp"));
   assert.equal(move.includes("thicknessRef"), false);
   assert.equal(move.includes("moveThickness"), false);
-  for (const reason of ["release", "cancel", "lost-capture", "blur", "key"] as const) {
+  assert.match(source, /parkThickness\("release", true\)/);
+  assert.match(source, /parkThickness\("key", event\.key !== "Escape"\)/);
+  for (const reason of ["cancel", "lost-capture", "blur"] as const) {
     assert.match(source, new RegExp(`parkThickness\\("${reason}"\\)|parkRef\\.current\\("${reason}"\\)`));
   }
 });
