@@ -5,11 +5,14 @@ import {
   armHoldLanding,
   dropPacketLanding,
   holdSettleCue,
+  landingAdvanceWait,
+  landingAdvanceWindow,
   landingSurface,
   playHoldLanding,
   primePacketLanding,
   resetPacketLandingForTests,
   startPacketLanding,
+  startReleasedHoldSound,
   type LandingContext,
 } from "./packet-landing.ts";
 
@@ -182,4 +185,53 @@ test("room profiles differ; opting into haptic does not open audio or replay", (
   armHoldLanding(true, 45);
   assert.equal(playHoldLanding(true, 45, { ...haptic, pulse: () => { throw new Error("blocked"); } }), "played");
   assert.deepEqual(audio.frequencies, [160, 88]);
+});
+
+test("sound can lead a released hold without consuming or duplicating impact vibration", () => {
+  const context = fakeContext();
+  resetPacketLandingForTests(context);
+  const pulses: number[] = [];
+  armHoldLanding(true, 97);
+  assert.equal(startReleasedHoldSound(true, 97, "stone"), "played");
+  assert.equal(startReleasedHoldSound(true, 97, "stone"), "skipped");
+  assert.deepEqual(context.frequencies, [88]);
+  assert.equal(pulses.length, 0);
+  const options = { surface: "stone" as const, haptic: true, pulse: (ms: number) => Boolean(pulses.push(ms)) };
+  assert.equal(playHoldLanding(true, 97, options), "played");
+  assert.equal(playHoldLanding(true, 97, options), "skipped");
+  assert.deepEqual(context.frequencies, [88]);
+  assert.deepEqual(pulses, [20]);
+
+  armHoldLanding(true, 98);
+  dropPacketLanding();
+  assert.equal(startReleasedHoldSound(true, 98, "paper"), "skipped");
+  assert.equal(playHoldLanding(true, 98, options), "skipped");
+  assert.deepEqual(pulses, [20]);
+});
+
+test("the table unlocks the optional audio on real release and drops cues on interruption", () => {
+  assert.match(table, /parkThickness\("release", true\)/);
+  assert.match(table, /parkThickness\("key", event.key !== "Escape"\)/);
+  const park = table.slice(table.indexOf("const parkThickness"), table.indexOf("const moveThickness"));
+  assert.match(park, /explicitRelease && holding\.current && !document\.hidden/);
+  assert.match(park, /primePacketLanding\(packetLandingRef\.current\)/);
+  assert.match(park, /else if \(active\) \{\s*dropPacketLanding\(\)/);
+});
+
+test("advance measures the existing motion and never adds a fixed animation pause", () => {
+  for (const value of [null, -10, 0, 50, Infinity, NaN, 1801]) assert.equal(landingAdvanceWait(value), null);
+  assert.equal(landingAdvanceWait(120), 0);
+  assert.equal(landingAdvanceWait(460), 10);
+  assert.equal(landingAdvanceWait(1100), 650);
+  assert.equal(landingAdvanceWindow(null), false);
+  assert.equal(landingAdvanceWindow(30), false);
+  assert.equal(landingAdvanceWindow(510), false);
+  assert.equal(landingAdvanceWindow(350), true);
+  assert.match(motion, /if \(closed \|\| reduced \|\| expected !== generation\) return null;/);
+  assert.match(table, /const \[advanceLanding, setAdvanceLanding\] = useState\(false\)/);
+  const schedule = table.slice(table.indexOf("const scheduleLandingAdvance"), table.indexOf("const moveThickness"));
+  assert.match(schedule, /pass\?\.mode !== "hold"/);
+  assert.match(schedule, /passRef\.current !== pass/);
+  assert.match(schedule, /prefersReducedMotion\(\)/);
+  assert.doesNotMatch(schedule, /setPlayback|commitMotion|setOrder/);
 });

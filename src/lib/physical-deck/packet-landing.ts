@@ -49,11 +49,15 @@ export type LandingResult = "played" | "skipped" | "unavailable";
 
 let armed: number | null = null;
 let played: number | null = null;
+let sounded: number | null = null;
+let started: number | null = null;
 let context: LandingContext | null = null;
 
 export function resetPacketLandingForTests(next: LandingContext | null = null) {
   armed = null;
   played = null;
+  sounded = null;
+  started = null;
   context = next;
 }
 
@@ -61,11 +65,22 @@ export function holdSettleCue(input: { enabled: boolean; mode: "hold" | "count" 
   return input.enabled === true && input.mode === "hold" && input.generationMatches === true && input.holding === false;
 }
 
+/** Opt-in lead using time left in the existing visual pass, never a motion delay. */
+export function landingAdvanceWait(remainingMs: number | null): number | null {
+  if (remainingMs === null || !Number.isFinite(remainingMs) || remainingMs < 90 || remainingMs > 1800) return null;
+  return Math.max(0, remainingMs - 450);
+}
+
+/** Reject stale estimates if a rate change or a stalled timer moved the window. */
+export function landingAdvanceWindow(remainingMs: number | null): boolean {
+  return remainingMs !== null && Number.isFinite(remainingMs) && remainingMs >= 65 && remainingMs <= 500;
+}
+
 export function primePacketLanding(enabled: boolean) {
   if (enabled !== true) return;
   try {
     if (!context) {
-      const host = globalThis as { AudioContext?: new () => LandingContext; webkitAudioContext?: new () => LandingContext };
+      const host = globalThis as unknown as { AudioContext?: new () => LandingContext; webkitAudioContext?: new () => LandingContext };
       const Factory = host.AudioContext ?? host.webkitAudioContext;
       if (!Factory) return;
       context = new Factory();
@@ -90,12 +105,32 @@ export function armHoldLanding(enabled: boolean, token: number) {
     armed = null;
     return;
   }
-  if (armed !== token) played = null;
+  if (armed !== token) {
+    played = null;
+    sounded = null;
+    started = null;
+  }
   armed = token;
 }
 
 export function dropPacketLanding() {
   armed = null;
+}
+
+/** Start the optional sound without consuming the still-pending landing haptic. */
+export function startReleasedHoldSound(enabled: boolean, token: number, surface: LandingSurface): LandingResult {
+  if (!enabled || armed !== token || played === token || sounded === token) return "skipped";
+  if (context?.state !== "running") return "unavailable";
+  // Claim the cue before constructing its nodes; partial Web Audio failure must
+  // not make a later callback repeat a partly started sound.
+  sounded = token;
+  try {
+    startPacketLanding(context, context.currentTime, surface);
+    started = token;
+    return "played";
+  } catch {
+    return "unavailable";
+  }
 }
 
 export function playHoldLanding(
@@ -104,23 +139,16 @@ export function playHoldLanding(
   options: { surface?: LandingSurface; haptic?: boolean; pulse?: (duration: number) => boolean } = {},
 ): LandingResult {
   if ((!enabled && !options.haptic) || armed !== token || played === token) return "skipped";
+  const surface = options.surface ?? "paper";
+  const soundResult = startReleasedHoldSound(enabled, token, surface);
   played = token;
   armed = null;
-  const surface = options.surface ?? "paper";
-  let playedCue = false;
+  let playedCue = soundResult === "played" || started === token;
   if (options.haptic && options.pulse) {
     try {
-      playedCue = options.pulse(surfaces[surface].pulse);
+      playedCue = options.pulse(surfaces[surface].pulse) || playedCue;
     } catch {
       // Vibration is optional and may be blocked by the device.
-    }
-  }
-  if (enabled && context?.state === "running") {
-    try {
-      startPacketLanding(context, context.currentTime, surface);
-      playedCue = true;
-    } catch {
-      // Sound is independent of the optional haptic.
     }
   }
   return playedCue ? "played" : "unavailable";
