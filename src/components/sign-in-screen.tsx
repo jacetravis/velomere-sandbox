@@ -3,17 +3,14 @@
 import { lazy, Suspense, useState } from "react";
 import { CircleHelp } from "lucide-react";
 import { GROK_PROVIDERS, signIn } from "@/lib/auth/client";
+import { Button } from "@/components/ui/button";
 import { tutorialById } from "@/lib/tutorials/catalog";
 
 const TutorialPlayer = lazy(() => import("@/components/tutorials/tutorial-player").then((mod) => ({ default: mod.TutorialPlayer })));
 
-export function SignInScreen() {
+function useProviderSignIn() {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [guide, setGuide] = useState(false);
-  const arrival = tutorialById("arrival");
-  const arrivalLabel = arrival ? `Open the ${arrival.title.replace(/^The\s+/, "")} guide` : "Open the arrival guide";
-
   const start = (providerId: string) => {
     if (pending) return;
     setError(null);
@@ -23,6 +20,34 @@ export function SignInScreen() {
       setError(err instanceof Error ? err.message : "Sign-in did not finish.");
     });
   };
+  return { pending, error, start };
+}
+
+export function SignInChoices() {
+  const { pending, error, start } = useProviderSignIn();
+  return (
+    <div className="grid gap-2">
+      {GROK_PROVIDERS.map((provider) => (
+        <Button
+          key={provider.providerId}
+          type="button"
+          variant="secondary"
+          disabled={pending !== null}
+          onClick={() => start(provider.providerId)}
+        >
+          {pending === provider.providerId ? "Opening…" : `Continue with ${provider.label}`}
+        </Button>
+      ))}
+      {error ? <p className="text-sm text-fg">{error}</p> : null}
+    </div>
+  );
+}
+
+export function SignInScreen() {
+  const { pending, error, start } = useProviderSignIn();
+  const [guide, setGuide] = useState(false);
+  const arrival = tutorialById("arrival");
+  const arrivalLabel = arrival ? `Open the ${arrival.title.replace(/^The\s+/, "")} guide` : "Open the arrival guide";
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center bg-bg px-6 text-fg">

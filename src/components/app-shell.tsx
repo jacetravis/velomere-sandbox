@@ -51,7 +51,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       pending={<OpeningHold />}
       fallback={SANDBOX_ANONYMOUS ? <OpeningHold failed /> : <SignInScreen />}
     >
-      <PrivateShell>{children}</PrivateShell>
+      <>
+        <PrivateShell>{children}</PrivateShell>
+        <SetupFlow />
+      </>
     </SignInGate>
   );
 }
@@ -96,7 +99,6 @@ function PrivateShell({ children }: { children: ReactNode }) {
       <UploadConsentHost />
       <FlipSaveHost />
       <NoteConflictHost />
-      <SetupFlow />
       <header className="sticky top-0 z-30 border-b border-border bg-bg/90 backdrop-blur-sm">
         <div className="mx-auto flex h-14 max-w-3xl items-center gap-3 px-4">
           <Link to="/" className="flex min-w-0 flex-1 items-center gap-2.5">

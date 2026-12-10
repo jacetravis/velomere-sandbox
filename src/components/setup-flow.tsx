@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SettingsRestorePanel, SettingsSavePanel } from "@/components/settings-portability";
+import { SignInChoices } from "@/components/sign-in-screen";
 import { AI_CAPABILITIES, PROVENANCE_NOTE, REVOCATION_LIMIT, UNAFFECTED_WHEN_AI_OFF } from "@/lib/ai/inventory";
 import { aiSnapshot, commitAiChoice, deferSetup, retryConsentSave, useAiConsent, useSetupRequired } from "@/lib/ai/client";
 import { requestTutorial, setAutoWelcomeBlocked, updateTutorialProgress, dismissWelcome } from "@/lib/tutorials/progress";
@@ -45,7 +46,12 @@ export function SetupFlow() {
   const [busy, setBusy] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const dismissed = useRef(false);
+  const [held, setHeld] = useState(false);
+  const guest = user?.isSandboxGuest === true;
   const step: Step = celebrating ? "done" : consent.record && !consent.record.setupComplete && path !== "ai" && path !== "welcome" && path !== "returning" ? "backup" : path;
+  if (!guest && needed && !held && !dismissed.current) setHeld(true);
+  if (!needed && dismissed.current) dismissed.current = false;
 
   useEffect(() => {
     heading.current?.focus();
@@ -57,8 +63,13 @@ export function SetupFlow() {
 
   useEffect(() => () => setAutoWelcomeBlocked(false), []);
 
-  if (user?.isSandboxGuest) return null;
-  if (!needed && !celebrating) return null;
+  if (guest && !held) return null;
+  if (!needed && !celebrating && !held) return null;
+
+  const leave = () => {
+    dismissed.current = true;
+    setHeld(false);
+  };
 
   const choose = async (state: "enabled" | "disabled") => {
     setBusy(true);
@@ -100,7 +111,11 @@ export function SetupFlow() {
             <p className="text-sm leading-relaxed text-subtle">Are you new to the Threshold, or returning?</p>
             <Button type="button" variant="secondary" onClick={() => { setFrom("welcome"); setPath("ai"); }}>I'm new here.</Button>
             <Button type="button" variant="secondary" onClick={() => setPath("returning")}>I'm returning.</Button>
-            <button type="button" className="text-sm text-subtle underline-offset-2 hover:underline" onClick={deferSetup}>Not now. The table stays available, and AI stays off.</button>
+            <button type="button" className="text-sm text-subtle underline-offset-2 hover:underline" onClick={() => { deferSetup(); leave(); }}>Not now. The table stays available, and AI stays off.</button>
+            <div className="grid gap-2 border-t border-border pt-4">
+              <p className="text-sm leading-relaxed text-subtle">Sign in to the account that keeps your decks, journals, and settings. This question stays until you choose.</p>
+              <SignInChoices />
+            </div>
           </>
         ) : null}
         {step === "returning" ? (
@@ -141,8 +156,8 @@ export function SetupFlow() {
           <>
             <h1 ref={heading} tabIndex={-1} className="font-display text-4xl outline-none">The room is yours.</h1>
             <p className="text-sm leading-relaxed text-subtle">You can look around with the welcome guide, or go straight to the table.</p>
-            <Button type="button" variant="secondary" onClick={() => { setAutoWelcomeBlocked(false); requestTutorial("welcome"); setCelebrating(false); }}>Show the welcome guide</Button>
-            <Button type="button" variant="ghost" onClick={() => { updateTutorialProgress((current) => dismissWelcome(current)); setAutoWelcomeBlocked(false); setCelebrating(false); }}>Enter the Threshold</Button>
+            <Button type="button" variant="secondary" onClick={() => { setAutoWelcomeBlocked(false); requestTutorial("welcome"); setCelebrating(false); leave(); }}>Show the welcome guide</Button>
+            <Button type="button" variant="ghost" onClick={() => { updateTutorialProgress((current) => dismissWelcome(current)); setAutoWelcomeBlocked(false); setCelebrating(false); leave(); }}>Enter the Threshold</Button>
           </>
         ) : null}
       </div>

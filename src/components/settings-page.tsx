@@ -6,6 +6,7 @@ import { ChevronDown, Lock, Mic } from "lucide-react";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AccountSignOut, AppShell } from "@/components/app-shell";
+import { SignInChoices } from "@/components/sign-in-screen";
 import { BuildIdentity } from "@/components/build-identity";
 import { InstrumentHousing } from "@/components/instrument-housing";
 import { ObsidianHousing } from "@/components/obsidian-housing";
@@ -1556,6 +1557,17 @@ function SettingsBody() {
     <AppShell>
       <h1 className="font-display text-4xl">Settings</h1>
       <p className="mt-2 text-sm text-subtle">Configuration and the tools that built the tables. Open a section when you need it. Changes wait until you commit them.</p>
+      <section className="mt-6 rounded-2xl border border-border p-4">
+        <h2 className="font-display text-xl">Sign in</h2>
+        <p className="mt-1 text-sm leading-relaxed text-subtle">
+          {user?.isSandboxGuest || user?.isDevFallback || !user
+            ? "This browser is not signed in. Sign in to keep decks, settings, and journals with your account. The opening question does not have to be used first."
+            : `Signed in as ${(user.primaryEmail || user.displayName || "this account").trim()}. Sign in again if this is the wrong account.`}
+        </p>
+        <div className="mt-3">
+          <SignInChoices />
+        </div>
+      </section>
       <div className="mt-6">
         <SettingsCommit dirty={dirty} onCommit={save} onDiscard={discard} />
       </div>
